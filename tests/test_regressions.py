@@ -930,3 +930,54 @@ class TestConditionalValueAtRisk:
 
         assert list(result.index) == ["a", "b"]
         assert result["b"] == pytest.approx(result["a"] * 2, rel=1e-9)
+
+
+class TestSharpeConstantReturns:
+    """
+    Constant returns leave a standard deviation of rounding noise (about
+    4e-19 for 0.001) instead of 0, and sharpe() divided by it, reporting
+    about 3.6e16 as if it were a result (#591).
+    """
+
+    @staticmethod
+    def _constant(value, periods=20):
+        return pd.Series(value, index=pd.bdate_range("2024-01-01", periods=periods))
+
+    @pytest.mark.parametrize("value", [0.001, -0.001, 0.007, 0.05])
+    def test_matches_the_exact_zero_volatility_result(self, value):
+        returns = self._constant(value)
+        assert returns.std() != 0  # the rounding noise this guards against
+
+        with np.errstate(divide="ignore", invalid="ignore"):
+            result = stats.sharpe(returns)
+
+        assert np.isinf(result)
+        assert np.sign(result) == np.sign(value)
+
+    def test_zero_returns_stay_nan(self):
+        with np.errstate(divide="ignore", invalid="ignore"):
+            assert np.isnan(stats.sharpe(self._constant(0.0)))
+
+    def test_dataframe_columns_are_judged_separately(self, daily_returns):
+        df = pd.DataFrame(
+            {"flat": 0.001, "real": daily_returns.iloc[:20].to_numpy()},
+            index=pd.bdate_range("2024-01-01", periods=20),
+        )
+
+        with np.errstate(divide="ignore", invalid="ignore"):
+            result = stats.sharpe(df)
+
+        assert np.isinf(result["flat"])
+        assert result["real"] == pytest.approx(stats.sharpe(df["real"]))
+
+    def test_small_real_variation_is_kept(self):
+        # Variation far above rounding level must still give a finite ratio.
+        values = np.tile([0.001, 0.001 * (1 + 1e-9)], 10)
+        returns = pd.Series(values, index=pd.bdate_range("2024-01-01", periods=20))
+
+        result = stats.sharpe(returns)
+
+        assert np.isfinite(result)
+        assert result == pytest.approx(
+            returns.mean() / returns.std(ddof=1) * np.sqrt(252)
+        )

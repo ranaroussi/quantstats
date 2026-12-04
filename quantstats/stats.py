@@ -935,6 +935,30 @@ def autocorr_penalty(
 # ======= METRICS =======
 
 
+def _zero_rounding_std(std, returns):
+    """
+    Treat a standard deviation at floating-point rounding level as zero.
+
+    Returns that do not vary give a standard deviation of a few ULPs of the
+    return size instead of exactly 0, and a ratio divided by it reads as a
+    real result near 1e16 (#591). The noise measured on constant series of
+    2 to 20,000 periods stays under 4 * eps * |return|; the cut-off of
+    16 * eps * max|return| leaves margin and only zeroes relative variation
+    below about 1e-14.
+
+    Args:
+        std: Standard deviation (float, or Series for DataFrame input)
+        returns: The series or DataFrame the standard deviation came from
+
+    Returns:
+        The standard deviation, with rounding-level values replaced by 0.0
+    """
+    tolerance = 16 * _np.finfo(float).eps * returns.abs().max()
+    if isinstance(std, _pd.Series):
+        return std.where(~(std <= tolerance), 0.0)
+    return 0.0 if std <= tolerance else std
+
+
 def sharpe(
     returns: Returns,
     rf: float = 0.0,
@@ -980,7 +1004,7 @@ def sharpe(
     returns = _utils._prepare_returns(returns, rf, periods)
 
     # Calculate standard deviation as denominator
-    divisor = returns.std(ddof=1)
+    divisor = _zero_rounding_std(returns.std(ddof=1), returns)
 
     # Apply autocorrelation penalty if smart mode enabled
     if smart:
