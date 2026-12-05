@@ -165,6 +165,31 @@ class TestRatios:
         result = stats.calmar(sample_returns)
         assert np.isfinite(result)
 
+    @pytest.mark.parametrize("as_frame", [False, True], ids=["series", "dataframe"])
+    def test_calmar_zero_drawdown(self, as_frame):
+        rising = pd.Series(
+            [0.01, 0.02, 0.01, 0.01],
+            index=pd.bdate_range("2024-01-01", periods=4),
+            name="rising",
+        )
+
+        if as_frame:
+            result = stats.calmar(rising.to_frame())
+            pd.testing.assert_series_equal(result, pd.Series({"rising": np.nan}))
+        else:
+            assert np.isnan(stats.calmar(rising))
+
+    def test_calmar_zero_drawdown_only_affects_its_column(self):
+        returns = pd.DataFrame(
+            {"rising": [0.01, 0.02, 0.01, 0.01], "with_drop": [0.01, -0.02, 0.03, 0.01]},
+            index=pd.bdate_range("2024-01-01", periods=4),
+        )
+        expected = pd.Series(
+            {"rising": np.nan, "with_drop": (1.01 * 0.98 * 1.03 * 1.01 - 1) / 0.02}
+        )
+
+        pd.testing.assert_series_equal(stats.calmar(returns, periods=4), expected)
+
     def test_omega(self, sample_returns):
         """Test Omega ratio calculation."""
         result = stats.omega(sample_returns)

@@ -1796,7 +1796,8 @@ def calmar(
 
     The Calmar ratio measures risk-adjusted returns by dividing the CAGR
     by the absolute value of the maximum drawdown. It provides insight
-    into returns relative to the worst-case scenario.
+    into returns relative to the worst-case scenario. A maximum drawdown
+    of zero yields NaN for the corresponding series or DataFrame column.
 
     Args:
         returns (pd.Series): Return series to analyze
@@ -1820,10 +1821,13 @@ def calmar(
 
     # Calculate CAGR and maximum drawdown
     cagr_ratio = cagr(returns, compounded=compounded, periods=periods)
-    max_dd = max_drawdown(returns)
+    drawdown = abs(max_drawdown(returns))
 
-    # Return ratio of CAGR to absolute maximum drawdown
-    return cagr_ratio / abs(max_dd)
+    if isinstance(drawdown, _pd.Series):
+        return cagr_ratio / drawdown.replace(0, _np.nan)
+    if drawdown == 0:
+        return _np.nan
+    return cagr_ratio / drawdown
 
 
 def ulcer_index(returns):
