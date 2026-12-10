@@ -3202,9 +3202,9 @@ def monthly_returns(returns, eoy=True, compounded=True, prepare_returns=True):
         prepare_returns (bool): Whether to prepare returns first (default: True)
 
     Returns:
-        pd.DataFrame: Monthly returns matrix with years as rows and months
-                     as columns. If eoy=True, includes 'EOY' column with
-                     annual returns.
+        pd.DataFrame: Monthly returns matrix with years as rows and columns
+                     'JAN' through 'DEC' in calendar order. If eoy=True,
+                     includes an 'EOY' column with annual returns.
 
     Example:
         >>> returns = pd.Series([0.01, -0.02, 0.03, -0.01, 0.02],
@@ -3242,57 +3242,36 @@ def monthly_returns(returns, eoy=True, compounded=True, prepare_returns=True):
 
     # Extract year and month for pivot table
     returns["Year"] = returns.index.strftime("%Y")
-    returns["Month"] = returns.index.strftime("%b")
+    # Month numbers group observations independently of the process locale.
+    returns["Month"] = returns.index.month
 
     # Create pivot table with years as rows and months as columns
     returns = returns.pivot(index="Year", columns="Month", values="Returns").fillna(0)
 
-    # Ensure all months are present in the DataFrame
-    for month in [
-        "Jan",
-        "Feb",
-        "Mar",
-        "Apr",
-        "May",
-        "Jun",
-        "Jul",
-        "Aug",
-        "Sep",
-        "Oct",
-        "Nov",
-        "Dec",
-    ]:
-        if month not in returns.columns:
-            returns.loc[:, month] = 0
-
-    # Order columns by calendar month
-    returns = returns[
-        [
-            "Jan",
-            "Feb",
-            "Mar",
-            "Apr",
-            "May",
-            "Jun",
-            "Jul",
-            "Aug",
-            "Sep",
-            "Oct",
-            "Nov",
-            "Dec",
-        ]
+    returns = returns.reindex(columns=range(1, 13), fill_value=0)
+    returns.columns = [
+        "JAN",
+        "FEB",
+        "MAR",
+        "APR",
+        "MAY",
+        "JUN",
+        "JUL",
+        "AUG",
+        "SEP",
+        "OCT",
+        "NOV",
+        "DEC",
     ]
 
     # Add end-of-year totals if requested
     if eoy:
-        returns["eoy"] = _utils.group_returns(
+        returns["EOY"] = _utils.group_returns(
             original_returns,
             original_returns.index.year,
             compounded=compounded,  # type: ignore
         ).values
 
-    # Format column names to uppercase
-    returns.columns = map(lambda x: str(x).upper(), returns.columns)  # type: ignore
     returns.index.name = None
 
     return returns
