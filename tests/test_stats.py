@@ -43,6 +43,47 @@ def negative_returns():
     return returns
 
 
+def test_monthly_returns_are_independent_of_locale(monkeypatch):
+    original_strftime = pd.DatetimeIndex.strftime
+    month_names = {3: "Mrz", 5: "Mai", 12: "Dez"}
+
+    def localized_strftime(index, date_format):
+        if date_format == "%b":
+            return pd.Index([month_names[month] for month in index.month])
+        return original_strftime(index, date_format)
+
+    monkeypatch.setattr(pd.DatetimeIndex, "strftime", localized_strftime)
+    returns = pd.Series(
+        [0.10, -0.05, -0.02, 0.03],
+        index=pd.to_datetime(["2023-03-01", "2023-03-31", "2023-05-31", "2023-12-29"]),
+    )
+
+    result = stats.monthly_returns(returns, prepare_returns=False)
+
+    expected = pd.DataFrame(
+        [[0, 0, 0.045, 0, -0.02, 0, 0, 0, 0, 0, 0, 0.03, 1.045 * 0.98 * 1.03 - 1]],
+        index=["2023"],
+        columns=[
+            "JAN",
+            "FEB",
+            "MAR",
+            "APR",
+            "MAY",
+            "JUN",
+            "JUL",
+            "AUG",
+            "SEP",
+            "OCT",
+            "NOV",
+            "DEC",
+            "EOY",
+        ],
+    )
+    pd.testing.assert_frame_equal(
+        result, expected, check_dtype=False, check_exact=False
+    )
+
+
 class TestBasicStats:
     """Test basic statistical functions."""
 
