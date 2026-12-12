@@ -174,7 +174,9 @@ This approach:
 
 > **Note:** Because shuffling preserves the product of all (1+r) values, the terminal
 > value is the same across all simulations. What differs is the *path* taken to
-> get there, which affects drawdowns, Sharpe ratios, and other path-dependent metrics.
+> get there, which affects drawdowns and other path-dependent metrics. The ordinary
+> Sharpe ratio is unchanged by shuffling: the mean and standard deviation of the
+> returns are preserved, so its distribution is a point up to floating-point error.
 
 ## API Reference
 
