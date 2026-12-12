@@ -106,7 +106,8 @@ class MonteCarloResult:
                 path = self.data[col]
                 # Calculate drawdown from cumulative returns
                 cumulative = path + 1  # Convert to growth factor
-                running_max = cumulative.cummax()
+                # Include the initial unit of wealth before the first return.
+                running_max = cumulative.cummax().clip(lower=1.0)
                 drawdown = (cumulative - running_max) / running_max
                 maxdd_values.append(drawdown.min())
             object.__setattr__(self, "_maxdd_cache", pd.Series(maxdd_values))
