@@ -1470,9 +1470,9 @@ def treynor_ratio(returns, benchmark, periods=252.0, rf=0.0):
     """
     Calculate the Treynor ratio.
 
-    The Treynor ratio measures risk-adjusted returns relative to systematic risk
-    (beta) rather than total risk (volatility). It's calculated as excess return
-    divided by beta, useful for comparing portfolios with different market exposure.
+    The Treynor ratio measures excess return per unit of systematic risk.
+    It subtracts the annual risk-free rate from the compound annual growth
+    rate of the strategy and divides the difference by beta.
 
     Args:
         returns (pd.Series): Return series to analyze
@@ -1501,8 +1501,7 @@ def treynor_ratio(returns, benchmark, periods=252.0, rf=0.0):
         warn("Beta is zero, cannot calculate Treynor ratio, returning 0")
         return 0
 
-    # Calculate excess return over risk-free rate divided by beta
-    return (comp(returns) - rf) / beta
+    return (cagr(returns, periods=periods) - rf) / beta
 
 
 def omega(
