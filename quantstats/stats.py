@@ -3519,7 +3519,8 @@ def montecarlo_sharpe(returns, sims=1000, rf=0, periods=252, seed=None):
     for col in mc.data.columns:
         # Convert cumulative returns back to simple returns
         cumret = mc.data[col] + 1
-        sim_returns = cumret.pct_change().dropna()
+        # The first path value already includes the first return.
+        sim_returns = (cumret / cumret.shift(1, fill_value=1.0) - 1).dropna()
         if len(sim_returns) > 0 and sim_returns.std() > 0:
             excess = sim_returns.mean() - rf / periods
             sharpe_val = excess / sim_returns.std() * _np.sqrt(periods)
