@@ -141,6 +141,19 @@ def comp(returns: Returns) -> _pd.Series | float:
     return returns.add(1).prod(axis=0) - 1
 
 
+def _select_return_series(frame: _pd.DataFrame) -> _pd.Series:
+    """Prefer a Close column, otherwise use the first column by position."""
+    warn(
+        "Pandas DataFrame was passed (Series expected). "
+        "Using the first Close column if present, otherwise the first column.",
+        stacklevel=3,
+    )
+    for position, label in enumerate(frame.columns):
+        if isinstance(label, str) and label.lower() == "close":
+            return frame.iloc[:, position]
+    return frame.iloc[:, 0]
+
+
 def distribution(
     returns: Returns,
     compounded: bool = True,
@@ -190,16 +203,7 @@ def distribution(
 
     # Handle DataFrame input by selecting appropriate column
     if isinstance(returns, _pd.DataFrame):
-        warn(
-            "Pandas DataFrame was passed (Series expected). "
-            "Only first column will be used."
-        )
-        returns = returns.copy()
-        returns.columns = map(str.lower, returns.columns)
-        if len(returns.columns) > 1 and "close" in returns.columns:
-            returns = returns["close"]
-        else:
-            returns = returns[returns.columns[0]]
+        returns = _select_return_series(returns)
 
     # Choose aggregation function based on compounded parameter
     apply_fnc = comp if compounded else _np.sum
@@ -3214,16 +3218,7 @@ def monthly_returns(returns, eoy=True, compounded=True, prepare_returns=True):
     """
     # Handle DataFrame input by selecting appropriate column
     if isinstance(returns, _pd.DataFrame):
-        warn(
-            "Pandas DataFrame was passed (Series expected). "
-            "Only first column will be used."
-        )
-        returns = returns.copy()
-        returns.columns = map(str.lower, returns.columns)
-        if len(returns.columns) > 1 and "close" in returns.columns:
-            returns = returns["close"]
-        else:
-            returns = returns[returns.columns[0]]
+        returns = _select_return_series(returns)
 
     if prepare_returns:
         returns = _utils._prepare_returns(returns)
