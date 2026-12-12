@@ -406,6 +406,40 @@ class TestBenchmarkGaps:
         assert treynor_gap != 0.0
 
 
+class TestTreynorAnnualization:
+    """Repeating the same year must not change the Treynor ratio (#600)."""
+
+    @staticmethod
+    def _monthly_returns(years):
+        # Each year compounds to 1.30 * 0.80 - 1 = 4%.
+        index = pd.date_range("2010-01-01", periods=12 * years, freq="MS")
+        return pd.Series(([0.30, -0.20] + [0.0] * 10) * years, index=index)
+
+    @pytest.mark.parametrize("years", [1, 2, 5, 10])
+    @pytest.mark.parametrize("rf", [0.0, 0.05])
+    def test_ratio_uses_annual_return(self, years, rf):
+        returns = self._monthly_returns(years)
+        benchmark = returns / 2  # beta = 2
+
+        ratio = stats.treynor_ratio(returns, benchmark, periods=12, rf=rf)
+
+        assert ratio == pytest.approx((0.04 - rf) / 2)
+
+    def test_metrics_keeps_negative_excess_return(self):
+        returns = self._monthly_returns(5)
+        table = reports.metrics(
+            returns,
+            benchmark=returns.copy(),
+            rf=0.05,
+            periods_per_year=12,
+            mode="full",
+            display=False,
+            as_pct=True,
+        )
+
+        assert table.loc["Treynor Ratio", "Strategy"] == "-1.0%"
+
+
 class TestRiskFreeDeannualization:
     """An annual rf must never be charged once per period (#552).
 
