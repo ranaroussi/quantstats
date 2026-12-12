@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from quantstats import reports
+from quantstats import reports, stats
 
 
 @pytest.fixture
@@ -166,6 +166,20 @@ class TestMetrics:
         assert isinstance(result, pd.DataFrame)
         # Should have at least two columns (strategy + benchmark)
         assert result.shape[1] >= 2
+
+    def test_metrics_when_one_strategy_matches_benchmark(
+        self, sample_returns, sample_benchmark
+    ):
+        frame = pd.DataFrame({"Active": sample_returns, "Tracker": sample_benchmark})
+        result = reports.metrics(
+            frame, benchmark=sample_benchmark, mode="full", display=False
+        )
+
+        ratios = result.loc["Information Ratio"]
+        assert ratios["Tracker"] == 0
+        expected = stats.information_ratio(sample_returns, sample_benchmark)
+        assert ratios["Active"] == round(expected, 2)
+        assert ratios["Benchmark"] == "-"
 
     def test_metrics_with_rf(self, sample_returns):
         """Test metrics with non-zero risk-free rate."""
