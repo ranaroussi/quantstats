@@ -1486,11 +1486,12 @@ def metrics(
                 ) + ["-"]
                 metrics["Information Ratio"] = (
                     [
-                        _get_stats()
-                        .information_ratio(
-                            df[strategy_col], df["benchmark"], prepare_returns=False
+                        round(
+                            _get_stats().information_ratio(
+                                df[strategy_col], df["benchmark"], prepare_returns=False
+                            ),
+                            2,
                         )
-                        .round(2)
                         for strategy_col in df_strategy_columns
                     ]
                 ) + ["-"]
