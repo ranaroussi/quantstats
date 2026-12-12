@@ -271,3 +271,20 @@ class TestEdgeCases:
         result = stats.sharpe(df)
         assert isinstance(result, pd.Series)
         assert len(result) == 2
+
+
+@pytest.mark.parametrize("metric", [stats.distribution, stats.monthly_returns])
+@pytest.mark.parametrize(
+    "columns, selected", [([0, 1], 0), ([0, "Close"], 1), (["a", "a"], 0)]
+)
+def test_return_frame_column_selection(sample_returns, metric, columns, selected):
+    frame = pd.concat([sample_returns, -sample_returns], axis=1)
+    frame.columns = columns
+    expected = metric(frame.iloc[:, selected])
+    with pytest.warns(UserWarning, match="DataFrame"):
+        result = metric(frame)
+    if isinstance(expected, pd.DataFrame):
+        pd.testing.assert_frame_equal(result, expected)
+    else:
+        assert result == expected
+    assert list(frame.columns) == columns
