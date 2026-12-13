@@ -1615,26 +1615,30 @@ def metrics(
     m3 = today - relativedelta(months=3)
     m6 = today - relativedelta(months=6)
     y1 = today - relativedelta(years=1)
+    # Month-end returns represent whole months, even when month lengths differ.
+    if df.index.is_month_end.all():
+        month_end = _pd.offsets.MonthEnd(0)
+        m3, m6, y1 = (cutoff + month_end for cutoff in (m3, m6, y1))
 
     # Calculate period returns based on compounding preference
     if compounded:
         metrics["MTD %"] = (
             _get_stats().comp(df[df.index >= _dt(today.year, today.month, 1)]) * pct
         )
-        metrics["3M %"] = _get_stats().comp(df[df.index >= m3]) * pct
-        metrics["6M %"] = _get_stats().comp(df[df.index >= m6]) * pct
+        metrics["3M %"] = _get_stats().comp(df[df.index > m3]) * pct
+        metrics["6M %"] = _get_stats().comp(df[df.index > m6]) * pct
         metrics["YTD %"] = (
             _get_stats().comp(df[df.index >= _dt(today.year, 1, 1)]) * pct
         )
-        metrics["1Y %"] = _get_stats().comp(df[df.index >= y1]) * pct
+        metrics["1Y %"] = _get_stats().comp(df[df.index > y1]) * pct
     else:
         metrics["MTD %"] = (
             _np.sum(df[df.index >= _dt(today.year, today.month, 1)], axis=0) * pct
         )
-        metrics["3M %"] = _np.sum(df[df.index >= m3], axis=0) * pct
-        metrics["6M %"] = _np.sum(df[df.index >= m6], axis=0) * pct
+        metrics["3M %"] = _np.sum(df[df.index > m3], axis=0) * pct
+        metrics["6M %"] = _np.sum(df[df.index > m6], axis=0) * pct
         metrics["YTD %"] = _np.sum(df[df.index >= _dt(today.year, 1, 1)], axis=0) * pct
-        metrics["1Y %"] = _np.sum(df[df.index >= y1], axis=0) * pct
+        metrics["1Y %"] = _np.sum(df[df.index > y1], axis=0) * pct
 
     # Multi-year annualized returns
     d = today - relativedelta(months=35)
