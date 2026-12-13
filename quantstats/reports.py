@@ -1673,7 +1673,10 @@ def metrics(
             * pct
         )
         metrics["Worst Month %"] = (
-            _get_stats().worst(df, aggregate="ME", prepare_returns=False) * pct
+            _get_stats().worst(
+                df, compounded=compounded, aggregate="ME", prepare_returns=False
+            )
+            * pct
         )
         metrics["Best Year %"] = (
             _get_stats().best(
