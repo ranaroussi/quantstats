@@ -158,6 +158,19 @@ class TestMetrics:
         basic_result = reports.metrics(sample_returns, display=False, mode="basic")
         assert len(result) >= len(basic_result)
 
+    @pytest.mark.parametrize("compounded, expected", [(False, 2.0), (True, -1.6)])
+    def test_metrics_month_extremes_respect_compounding(self, compounded, expected):
+        dates = pd.date_range("2024-01-01", periods=24, freq="SMS")
+        returns = pd.Series([0.20, -0.18] * 12, index=dates)
+
+        result = reports.metrics(
+            returns, mode="full", display=False, compounded=compounded, as_pct=True
+        )
+
+        assert result.loc[["Best Month", "Worst Month"]].iloc[:, 0].tolist() == (
+            pytest.approx([expected, expected])
+        )
+
     def test_metrics_with_benchmark(self, sample_returns, sample_benchmark):
         """Test metrics with benchmark comparison."""
         result = reports.metrics(
