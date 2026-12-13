@@ -158,6 +158,32 @@ class TestMetrics:
         basic_result = reports.metrics(sample_returns, display=False, mode="basic")
         assert len(result) >= len(basic_result)
 
+    @pytest.mark.parametrize("compounded", [False, True])
+    @pytest.mark.parametrize(
+        "dates,cutoffs",
+        [
+            (
+                pd.date_range("2023-02-28", "2024-02-29", freq="ME"),
+                ["2023-11-30", "2023-08-31", "2023-02-28"],
+            ),
+            (
+                pd.date_range("2023-07-15", "2024-07-15", freq="D"),
+                ["2024-04-15", "2024-01-15", "2023-07-15"],
+            ),
+        ],
+    )
+    def test_trailing_returns_exclude_period_ending_at_boundary(
+        self, compounded, dates, cutoffs
+    ):
+        returns = pd.Series(0.001, index=dates)
+        returns.loc[cutoffs] = -0.2
+        result = reports.metrics(returns, display=False, compounded=compounded, as_pct=True)
+
+        for row, cutoff in zip(("3M", "6M", "1Y"), cutoffs):
+            window = returns.loc[returns.index > pd.Timestamp(cutoff)]
+            expected = (1 + window).prod() - 1 if compounded else window.sum()
+            assert result.loc[row].iloc[0] == pytest.approx(round(expected * 100, 2))
+
     def test_metrics_with_benchmark(self, sample_returns, sample_benchmark):
         """Test metrics with benchmark comparison."""
         result = reports.metrics(
