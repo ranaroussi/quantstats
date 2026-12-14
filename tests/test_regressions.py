@@ -930,3 +930,74 @@ class TestConditionalValueAtRisk:
 
         assert list(result.index) == ["a", "b"]
         assert result["b"] == pytest.approx(result["a"] * 2, rel=1e-9)
+
+
+class TestRollingPlotBenchmarkRiskFree:
+    """
+    rolling_sharpe and rolling_sortino plot wrappers passed prepare_returns=False
+    for the benchmark even though _prepare_benchmark() returns raw returns, so
+    rf was subtracted from the strategy but not the benchmark (#606).
+    """
+
+    @staticmethod
+    def _plotted_series(fig):
+        return [
+            np.asarray(line.get_ydata(), dtype=float)
+            for line in fig.axes[0].lines
+            if len(line.get_ydata()) > 2
+        ]
+
+    @pytest.mark.parametrize(
+        ("plot_fn", "stat_fn"),
+        [
+            (qs.plots.rolling_sharpe, stats.rolling_sharpe),
+            (qs.plots.rolling_sortino, stats.rolling_sortino),
+        ],
+    )
+    @pytest.mark.parametrize("rf", [0.0, 0.05])
+    def test_identical_strategy_and_benchmark_coincide(self, plot_fn, stat_fn, rf):
+        import matplotlib.pyplot as plt
+
+        r = pd.Series(
+            [0.01, -0.0098] * 130,
+            index=pd.bdate_range("2024-01-01", periods=260),
+        )
+        fig = plot_fn(r, benchmark=r.copy(), rf=rf, period=126, show=False)
+        try:
+            series = self._plotted_series(fig)
+            assert len(series) == 2
+            np.testing.assert_allclose(series[0], series[1], rtol=1e-12, equal_nan=True)
+
+            expected = (
+                stat_fn(r, rf=rf, rolling_period=126).dropna().to_numpy(dtype=float)
+            )
+            np.testing.assert_allclose(series[0], expected, rtol=1e-12, equal_nan=True)
+            if rf > 0:
+                assert series[0][-1] < 0 and series[1][-1] < 0
+        finally:
+            plt.close(fig)
+
+    @pytest.mark.parametrize(
+        "plot_fn", [qs.plots.rolling_sharpe, qs.plots.rolling_sortino]
+    )
+    def test_custom_periods_per_year_and_series_rf(self, plot_fn):
+        import matplotlib.pyplot as plt
+
+        idx = pd.date_range("2020-01-05", periods=104, freq="W")
+        r = pd.Series([0.01, -0.0098] * 52, index=idx)
+        rf_series = pd.Series(np.linspace(0.03, 0.06, len(idx)), index=idx)
+
+        fig = plot_fn(
+            r,
+            benchmark=r.copy(),
+            rf=rf_series,
+            period=26,
+            periods_per_year=52,
+            show=False,
+        )
+        try:
+            series = self._plotted_series(fig)
+            assert len(series) == 2
+            np.testing.assert_allclose(series[0], series[1], rtol=1e-12, equal_nan=True)
+        finally:
+            plt.close(fig)
