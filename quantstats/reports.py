@@ -1253,8 +1253,8 @@ def metrics(
     # Clean returns data if date matching is enabled
     if match_dates:
         returns = returns.dropna()
-    # Remove timezone information from index for consistent processing
-    returns.index = returns.index.tz_localize(None)
+    # Remove timezone information from index without mutating the caller's object
+    returns = returns.tz_localize(None)
 
     # Get trading periods for annualization calculations
     win_year, _ = _get_trading_periods(periods_per_year)
