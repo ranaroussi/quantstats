@@ -2559,7 +2559,7 @@ def outlier_loss_ratio(returns, quantile=0.01, prepare_returns=True):
         return quantile_val / negative_mean
 
 
-def recovery_factor(returns, rf=0.0, prepare_returns=True):
+def recovery_factor(returns, rf=0.0, prepare_returns=True, compounded=True):
     """
     Calculate the recovery factor (total returns / maximum drawdown).
 
@@ -2568,26 +2568,38 @@ def recovery_factor(returns, rf=0.0, prepare_returns=True):
     Higher values indicate better recovery characteristics.
 
     Args:
-        returns (pd.Series): Return series to analyze
-        rf (float): Risk-free rate (default: 0.0)
+        returns (pd.Series or pd.DataFrame): Return series to analyze
+        rf (float): Risk-free rate subtracted once from total returns
+            (default: 0.0)
         prepare_returns (bool): Whether to prepare returns first (default: True)
+        compounded (bool): Whether to compound returns and measure drawdown on
+            the compounded equity curve (default: True). When False, both total
+            return and maximum drawdown are computed on the additive
+            (non-compounded) return curve.
 
     Returns:
-        float: Recovery factor
+        float or pd.Series: Recovery factor
 
     Example:
         >>> returns = pd.Series([0.01, -0.02, 0.03, -0.01, 0.02])
         >>> rf_value = recovery_factor(returns)
         >>> print(f"Recovery factor: {rf_value:.4f}")
     """
+    validate_input(returns)
+
     if prepare_returns:
         returns = _utils._prepare_returns(returns)
 
-    # Calculate total excess returns
-    total_returns = returns.sum() - rf
-
-    # Calculate maximum drawdown
-    max_dd = max_drawdown(returns)
+    if compounded:
+        total_returns = comp(returns) - rf
+        equity = returns.fillna(0).add(1).cumprod(axis=0)
+        running_max = equity.cummax(axis=0).clip(lower=1.0)
+        max_dd = (equity / running_max - 1.0).min(axis=0)
+    else:
+        total_returns = returns.sum() - rf
+        cum_returns = returns.fillna(0).cumsum(axis=0)
+        running_max = cum_returns.cummax(axis=0).clip(lower=0.0)
+        max_dd = (cum_returns - running_max).min(axis=0)
 
     # Handle both Series (DataFrame input) and scalar (Series input) cases
     if isinstance(max_dd, _pd.Series):
