@@ -930,3 +930,163 @@ class TestConditionalValueAtRisk:
 
         assert list(result.index) == ["a", "b"]
         assert result["b"] == pytest.approx(result["a"] * 2, rel=1e-9)
+
+
+class TestRecoveryFactorCompounded:
+    """
+    recovery_factor divided a summed return by a compounded drawdown, so equal
+    compounded paths scored differently depending on step granularity, and
+    reports.metrics() did not forward its `compounded` setting (#604).
+    """
+
+    @staticmethod
+    def _returns_from_prices(prices):
+        p = np.asarray(prices, dtype=float)
+        return pd.Series(
+            p[1:] / p[:-1] - 1.0,
+            index=pd.bdate_range("2024-01-01", periods=len(p) - 1),
+        )
+
+    def test_compounded_paths_with_same_return_and_drawdown_match(self):
+        one_jump = self._returns_from_prices([100, 101, 80.8, 101])
+        ten_steps = self._returns_from_prices(
+            [100, 101, 80.8] + list(80.8 * (101 / 80.8) ** (np.arange(1, 11) / 10))
+        )
+
+        assert stats.recovery_factor(one_jump) == pytest.approx(0.05)
+        assert stats.recovery_factor(ten_steps) == pytest.approx(0.05)
+
+    def test_flat_round_trip_is_zero(self):
+        flat = self._returns_from_prices([100, 101, 80.8, 100])
+
+        assert stats.recovery_factor(flat) == pytest.approx(0.0, abs=1e-12)
+
+    def test_price_series_input_is_converted_consistently(self):
+        prices = pd.Series(
+            [100.0, 101.0, 80.8, 101.0],
+            index=pd.bdate_range("2024-01-01", periods=4),
+        )
+
+        assert stats.recovery_factor(prices) == pytest.approx(0.05)
+        assert stats.recovery_factor(prices, compounded=False) == pytest.approx(
+            0.06 / 0.20
+        )
+
+    @pytest.mark.parametrize("compounded", [True, False])
+    def test_large_positive_returns_with_prepare_returns_false_have_no_drawdown(
+        self, compounded
+    ):
+        idx = pd.bdate_range("2024-01-01", periods=3)
+        for values in ([0.5, 1.5, 0.2], [0.0, 1.5, 0.1]):
+            series = pd.Series(values, index=idx)
+            assert np.isnan(
+                stats.recovery_factor(
+                    series, prepare_returns=False, compounded=compounded
+                )
+            )
+            frame_res = stats.recovery_factor(
+                series.to_frame("a"), prepare_returns=False, compounded=compounded
+            )
+            assert np.isnan(frame_res["a"])
+
+    @pytest.mark.parametrize("compounded", [True, False])
+    def test_range_index_series_does_not_raise(self, compounded):
+        returns = pd.Series([0.01, -0.02, 0.03, -0.01, 0.02])
+
+        result = stats.recovery_factor(returns, compounded=compounded)
+
+        assert np.isfinite(result) and result > 0
+
+    def test_non_compounded_uses_additive_return_and_drawdown(self):
+        idx_short = pd.bdate_range("2024-01-01", periods=3)
+        idx_long = pd.bdate_range("2024-01-01", periods=12)
+        one_step = pd.Series([0.10, -0.20, 0.25], index=idx_short)
+        ten_steps = pd.Series([0.10, -0.20] + [0.025] * 10, index=idx_long)
+
+        # Additive sum is 0.15 and additive max drawdown is -0.20 for both.
+        assert stats.recovery_factor(one_step, compounded=False) == pytest.approx(0.75)
+        assert stats.recovery_factor(ten_steps, compounded=False) == pytest.approx(0.75)
+
+    def test_non_compounded_captures_first_period_loss(self):
+        idx = pd.bdate_range("2024-01-01", periods=3)
+        returns = pd.Series([-0.10, -0.05, 0.30], index=idx)
+
+        # Cumulative sum: [-0.10, -0.15, 0.15]; max drawdown from 0 baseline is -0.15.
+        assert stats.recovery_factor(returns, compounded=False) == pytest.approx(1.0)
+
+    def test_dataframe_handles_mixed_and_zero_drawdown_columns(self):
+        idx = pd.bdate_range("2024-01-01", periods=3)
+        frame = pd.DataFrame(
+            {
+                "with_dd": [0.01, -0.20, 0.25],
+                "flat_up": [0.01, 0.02, 0.03],
+            },
+            index=idx,
+        )
+
+        comp_res = stats.recovery_factor(frame, compounded=True)
+        add_res = stats.recovery_factor(frame, compounded=False)
+
+        assert comp_res["with_dd"] == pytest.approx(0.05)
+        assert np.isnan(comp_res["flat_up"])
+        assert add_res["with_dd"] == pytest.approx(0.06 / 0.20)
+        assert np.isnan(add_res["flat_up"])
+
+    @pytest.mark.parametrize("compounded", [True, False])
+    def test_empty_series_raises_validation_error(self, compounded):
+        empty = pd.Series([], dtype=float, index=pd.DatetimeIndex([]))
+
+        with pytest.raises(utils.DataValidationError):
+            stats.recovery_factor(empty, compounded=compounded)
+
+    @pytest.mark.parametrize("compounded", [True, False])
+    def test_rf_is_subtracted_from_total_return(self, compounded):
+        idx = pd.bdate_range("2024-01-01", periods=3)
+        returns = pd.Series([0.01, -0.20, 0.25], index=idx)
+        rf = 0.005
+
+        if compounded:
+            expected = abs(stats.comp(returns) - rf) / abs(stats.max_drawdown(returns))
+        else:
+            expected = abs(returns.sum() - rf) / 0.20
+
+        assert stats.recovery_factor(
+            returns, rf=rf, compounded=compounded
+        ) == pytest.approx(expected)
+
+    @pytest.mark.parametrize("compounded", [True, False])
+    def test_gaps_match_dropping_missing_observations(self, compounded, daily_returns):
+        gapped = daily_returns.copy()
+        gapped.iloc[20:40] = np.nan
+        dropped = daily_returns.drop(daily_returns.index[20:40])
+
+        assert stats.recovery_factor(gapped, compounded=compounded) == pytest.approx(
+            stats.recovery_factor(dropped, compounded=compounded), rel=1e-9
+        )
+
+    def test_reports_metrics_forwards_compounded(self, daily_returns):
+        benchmark = daily_returns * 0.5
+        results = {}
+        for compounded in (True, False):
+            table = reports.metrics(
+                daily_returns,
+                benchmark=benchmark,
+                compounded=compounded,
+                display=False,
+                mode="full",
+            )
+            expected_strat = round(
+                stats.recovery_factor(daily_returns, compounded=compounded), 2
+            )
+            expected_bench = round(
+                stats.recovery_factor(benchmark, compounded=compounded), 2
+            )
+            assert table.loc["Recovery Factor", "Strategy"] == pytest.approx(
+                expected_strat
+            )
+            assert table.loc["Recovery Factor", "Benchmark"] == pytest.approx(
+                expected_bench
+            )
+            results[compounded] = table.loc["Recovery Factor", "Strategy"]
+
+        assert results[True] != results[False]

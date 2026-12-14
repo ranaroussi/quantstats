@@ -1704,7 +1704,9 @@ def metrics(
         metrics[metric_name] = dd.loc[metric_name].values
 
     # Additional drawdown-based metrics
-    metrics["Recovery Factor"] = _get_stats().recovery_factor(df)
+    metrics["Recovery Factor"] = _get_stats().recovery_factor(
+        df, prepare_returns=False, compounded=compounded
+    )
     metrics["Ulcer Index"] = _get_stats().ulcer_index(df)
     metrics["Serenity Index"] = _get_stats().serenity_index(df, rf)
 
