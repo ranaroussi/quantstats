@@ -1561,6 +1561,10 @@ def rolling_sharpe(
     # Calculate rolling Sharpe ratio for benchmark if provided
     if benchmark is not None:
         benchmark = _get_utils()._prepare_benchmark(benchmark, returns.index, rf)
+        if _get_utils()._rf_is_nonzero(rf):
+            benchmark = _get_utils().to_excess_returns(
+                benchmark, rf, nperiods=periods_per_year
+            )
         benchmark = _get_stats().rolling_sharpe(
             benchmark, rf, period, True, periods_per_year, prepare_returns=False
         )
@@ -1652,6 +1656,10 @@ def rolling_sortino(
     # Calculate rolling Sortino ratio for benchmark if provided
     if benchmark is not None:
         benchmark = _get_utils()._prepare_benchmark(benchmark, returns.index, rf)
+        if _get_utils()._rf_is_nonzero(rf):
+            benchmark = _get_utils().to_excess_returns(
+                benchmark, rf, nperiods=periods_per_year
+            )
         benchmark = _get_stats().rolling_sortino(
             benchmark, rf, period, True, periods_per_year, prepare_returns=False
         )
