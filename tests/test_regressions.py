@@ -930,3 +930,54 @@ class TestConditionalValueAtRisk:
 
         assert list(result.index) == ["a", "b"]
         assert result["b"] == pytest.approx(result["a"] * 2, rel=1e-9)
+
+
+class TestMetricsPreservesCallerTimezone:
+    """
+    reports.metrics(match_dates=False) stripped the timezone from the caller's
+    returns index in place because dropna() only ran under match_dates=True (#610).
+    """
+
+    @staticmethod
+    def _tz_series(seed=0):
+        idx = pd.date_range("2022-01-03", periods=60, freq="B", tz="America/New_York")
+        rng = np.random.default_rng(seed)
+        return pd.Series(rng.normal(0.0, 0.01, len(idx)), index=idx, name="Strategy")
+
+    @pytest.mark.parametrize("match_dates", [True, False])
+    @pytest.mark.parametrize("with_benchmark", [False, True])
+    def test_series_timezone_is_not_mutated(self, match_dates, with_benchmark):
+        returns = self._tz_series(0)
+        original_index = returns.index.copy()
+        benchmark = self._tz_series(1).tz_localize(None) if with_benchmark else None
+
+        reports.metrics(
+            returns,
+            benchmark=benchmark,
+            match_dates=match_dates,
+            display=False,
+        )
+
+        assert returns.index.tz == original_index.tz
+        assert returns.index.equals(original_index)
+
+    @pytest.mark.parametrize("match_dates", [True, False])
+    def test_dataframe_timezone_is_not_mutated(self, match_dates):
+        s1 = self._tz_series(0)
+        s2 = self._tz_series(1)
+        frame = pd.DataFrame({"a": s1, "b": s2})
+        original_index = frame.index.copy()
+
+        reports.metrics(frame, match_dates=match_dates, display=False)
+
+        assert frame.index.tz == original_index.tz
+        assert frame.index.equals(original_index)
+
+    def test_tz_aware_and_naive_produce_same_metrics(self):
+        returns = self._tz_series(0)
+        naive = returns.tz_localize(None)
+
+        tz_table = reports.metrics(returns, match_dates=False, display=False)
+        naive_table = reports.metrics(naive, match_dates=False, display=False)
+
+        pd.testing.assert_frame_equal(tz_table, naive_table)
