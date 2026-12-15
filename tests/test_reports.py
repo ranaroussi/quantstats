@@ -144,6 +144,40 @@ class TestHTMLReport:
 class TestMetrics:
     """Test metrics function."""
 
+    @pytest.mark.parametrize("with_benchmark", [False, True])
+    def test_unmatched_metrics_use_observed_dates(
+        self, sample_returns, sample_benchmark, with_benchmark
+    ):
+        late = sample_returns.iloc[200:-20].copy()
+        late.iloc[25] = np.nan
+        late.iloc[40] = 0.0
+        frame = pd.DataFrame({"A": sample_returns, "B": late})
+        benchmark = sample_benchmark if with_benchmark else None
+        options = dict(display=False, match_dates=False, mode="full", as_pct=True)
+        combined = reports.metrics(frame, benchmark=benchmark, **options)
+        observed = late.dropna()
+        aligned = benchmark.loc[observed.index] if with_benchmark else None
+        standalone = reports.metrics(observed, benchmark=aligned, **options)
+        rows = [
+            "Start Period",
+            "End Period",
+            "Time in Market",
+            "Volatility (ann.)",
+            next(k for k in combined.index if k.startswith("CAGR")),
+        ]
+        if with_benchmark:
+            rows.append("Correlation")
+            assert combined.loc["Start Period", "Benchmark"] == "2020-01-01"
+        pd.testing.assert_series_equal(
+            combined.loc[rows, "B"], standalone.loc[rows, "Strategy"], check_names=False
+        )
+
+    def test_display_with_benchmark_title(self, sample_returns, sample_benchmark, capsys):
+        reports.metrics(
+            sample_returns, benchmark=sample_benchmark, display=True, benchmark_title="Index"
+        )
+        assert "Index" in capsys.readouterr().out
+
     def test_metrics_basic_mode(self, sample_returns):
         """Test metrics in basic mode."""
         result = reports.metrics(sample_returns, display=False, mode="basic")
