@@ -1250,6 +1250,60 @@ def metrics(
     >>> metrics_df = metrics(returns, benchmark='^GSPC', display=False)
     >>> metrics(returns, mode="full", rf=0.02)
     """
+    metrics = _metrics_table(
+        returns, benchmark, rf, display, mode, compounded, periods_per_year,
+        prepare_returns, match_dates, **kwargs
+    )
+
+    # Handle display vs return
+    if display:
+        # Build and display parameters table (feature #472)
+        params_data = {
+            "Parameter": [
+                "Risk-Free Rate",
+                "Periods/Year",
+                "Compounded",
+                "Match Dates",
+            ],
+            "Value": [
+                f"{_rf_scalar(rf):.1%}",
+                str(periods_per_year),
+                "Yes" if compounded else "No",
+                "Yes" if match_dates else "No",
+            ],
+        }
+        if benchmark is not None:
+            params_data["Parameter"].insert(0, "Benchmark")
+            params_data["Value"].insert(0, metrics.columns[0])
+        params_df = _pd.DataFrame(params_data)
+        print(
+            "\n"
+            + _tabulate(params_df, headers="keys", tablefmt="simple", showindex=False)
+        )
+        print("\n")
+        print(_tabulate(metrics, headers="keys", tablefmt="simple"))
+        return None
+
+    # Remove separator rows if not requested
+    if not sep:
+        metrics = metrics[metrics.index != ""]
+
+    # Final formatting for programmatic use
+    # remove spaces from column names
+    metrics = metrics.T
+    metrics.columns = [
+        c.replace(" %", "").replace(" *int", "").strip() for c in metrics.columns
+    ]
+    metrics = metrics.T
+
+    return metrics
+
+
+def _metrics_table(
+    returns, benchmark, rf, display, mode, compounded, periods_per_year,
+    prepare_returns, match_dates, **kwargs
+):
+    """Build a metrics table before applying display and separator options."""
     # Clean returns data if date matching is enabled
     if match_dates:
         returns = returns.dropna()
@@ -1892,46 +1946,20 @@ def metrics(
             + [col for col in metrics.columns if col != benchmark_colname]
         ]
 
-    # Handle display vs return
-    if display:
-        # Build and display parameters table (feature #472)
-        params_data = {
-            "Parameter": [
-                "Risk-Free Rate",
-                "Periods/Year",
-                "Compounded",
-                "Match Dates",
-            ],
-            "Value": [
-                f"{_rf_scalar(rf):.1%}",
-                str(periods_per_year),
-                "Yes" if compounded else "No",
-                "Yes" if match_dates else "No",
-            ],
-        }
-        if benchmark is not None:
-            params_data["Parameter"].insert(0, "Benchmark")
-            params_data["Value"].insert(0, benchmark_colname)
-        params_df = _pd.DataFrame(params_data)
-        print(
-            "\n"
-            + _tabulate(params_df, headers="keys", tablefmt="simple", showindex=False)
-        )
-        print("\n")
-        print(_tabulate(metrics, headers="keys", tablefmt="simple"))
-        return None
-
-    # Remove separator rows if not requested
-    if not sep:
-        metrics = metrics[metrics.index != ""]
-
-    # Final formatting for programmatic use
-    # remove spaces from column names
-    metrics = metrics.T
-    metrics.columns = [
-        c.replace(" %", "").replace(" *int", "").strip() for c in metrics.columns
-    ]
-    metrics = metrics.T
+    # Keep the full benchmark and complete strategies intact. A zero-filled
+    # calendar dilutes annualized statistics for shorter histories, so replace
+    # only those columns using the same report calculation on observed dates.
+    if not match_dates and isinstance(returns, _pd.DataFrame):
+        for position, missing in enumerate(returns.isna().any()):
+            if not missing:
+                continue
+            observed = returns.iloc[:, position].dropna()
+            aligned = None if benchmark is None else benchmark.reindex(observed.index)
+            table = _metrics_table(
+                observed, aligned, rf, display, mode, compounded, periods_per_year,
+                prepare_returns, match_dates, **{**kwargs, "strategy_title": "Strategy"}
+            )
+            metrics.isetitem(position + int(benchmark is not None), table.iloc[:, -1])
 
     return metrics
 
