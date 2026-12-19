@@ -167,6 +167,30 @@ class TestMetrics:
         # Should have at least two columns (strategy + benchmark)
         assert result.shape[1] >= 2
 
+    @pytest.mark.parametrize("match_dates", [True, False])
+    @pytest.mark.parametrize("as_frame", [False, True])
+    def test_metrics_does_not_mutate_caller_index(self, match_dates, as_frame):
+        """metrics() must not strip the timezone from the caller's index.
+
+        Regression test for #610: with match_dates=False the tz-stripping
+        assignment used to land on the caller's own Series/DataFrame.
+        """
+        idx = pd.date_range("2022-01-03", periods=60, freq="B", tz="America/New_York")
+        rng = np.random.default_rng(0)
+        returns = pd.Series(rng.normal(0, 0.01, 60), index=idx)
+        benchmark = pd.Series(rng.normal(0, 0.01, 60), index=idx.tz_localize(None))
+        if as_frame:
+            returns = returns.to_frame("Strategy")
+        original_index = returns.index.copy()
+
+        result = reports.metrics(
+            returns, benchmark=benchmark, match_dates=match_dates, display=False
+        )
+
+        assert isinstance(result, pd.DataFrame)
+        assert returns.index.equals(original_index)
+        assert str(returns.index.tz) == "America/New_York"
+
     def test_metrics_with_rf(self, sample_returns):
         """Test metrics with non-zero risk-free rate."""
         result_no_rf = reports.metrics(sample_returns, rf=0, display=False)

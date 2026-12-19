@@ -1253,8 +1253,14 @@ def metrics(
     # Clean returns data if date matching is enabled
     if match_dates:
         returns = returns.dropna()
-    # Remove timezone information from index for consistent processing
-    returns.index = returns.index.tz_localize(None)
+    # Remove timezone information from index for consistent processing.
+    # Copy first when match_dates is False: dropna() above already returned
+    # a copy, but without it `returns` is still the caller's own object and
+    # assigning to its index would strip the timezone from their data.
+    if getattr(returns.index, "tz", None) is not None:
+        if not match_dates:
+            returns = returns.copy()
+        returns.index = returns.index.tz_localize(None)
 
     # Get trading periods for annualization calculations
     win_year, _ = _get_trading_periods(periods_per_year)
