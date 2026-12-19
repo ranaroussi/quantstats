@@ -140,6 +140,31 @@ class TestRatios:
         # Higher rf should lower Sharpe ratio
         assert result_with_rf < result_no_rf
 
+    @pytest.mark.parametrize("value", [0.001, -0.001, 0.0])
+    @pytest.mark.parametrize("smart", [False, True])
+    def test_sharpe_constant_returns_is_nan(self, value, smart):
+        """Constant returns have zero volatility, so Sharpe is undefined.
+
+        Regression test for #591: floating-point rounding leaves a std of
+        ~1e-19 for a constant series, and dividing by it produced a
+        plausible-looking ratio around 1e16 instead of nan.
+        """
+        returns = pd.Series(
+            value, index=pd.bdate_range("2024-01-01", periods=20)
+        )
+        assert np.isnan(stats.sharpe(returns, smart=smart))
+        assert np.isnan(stats.sharpe(returns, annualize=False))
+
+    def test_sharpe_dataframe_constant_column_is_nan(self):
+        """A constant DataFrame column is nan; other columns are unaffected."""
+        index = pd.bdate_range("2024-01-01", periods=20)
+        df = pd.DataFrame(
+            {"constant": 0.001, "varying": [0.01, -0.02] * 10}, index=index
+        )
+        result = stats.sharpe(df)
+        assert np.isnan(result["constant"])
+        assert np.isfinite(result["varying"])
+
     def test_sortino(self, sample_returns):
         """Test Sortino ratio calculation."""
         result = stats.sortino(sample_returns)
