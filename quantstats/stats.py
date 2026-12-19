@@ -982,6 +982,20 @@ def sharpe(
     # Calculate standard deviation as denominator
     divisor = returns.std(ddof=1)
 
+    # A constant series has zero volatility, but floating-point rounding
+    # can leave a std at machine-epsilon scale (e.g. ~1e-19 for returns of
+    # 0.001); dividing by that noise yields a huge, plausible-looking
+    # ratio. Treat a divisor at rounding-error level relative to the
+    # returns' magnitude as zero, so the result is nan -- the same
+    # convention sortino() uses for a zero downside deviation.
+    # The variance sum accumulates rounding error with the sample size,
+    # so scale the tolerance by the number of observations.
+    noise = _np.finfo(float).eps * len(returns) * returns.abs().max()
+    if isinstance(divisor, _pd.Series):
+        divisor = divisor.where(divisor > noise)
+    elif divisor <= noise:
+        divisor = _np.nan
+
     # Apply autocorrelation penalty if smart mode enabled
     if smart:
         # penalize sharpe with auto correlation
