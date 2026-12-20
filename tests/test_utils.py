@@ -138,6 +138,34 @@ class TestMakePortfolio:
         assert abs(result.iloc[0] - 10000) < 1000
 
 
+class TestExponentialStdev:
+    """Test exponential_stdev function."""
+
+    def test_span_matches_pandas_ewm(self, sample_returns):
+        result = utils.exponential_stdev(sample_returns, window=10)
+        expected = sample_returns.ewm(span=10, min_periods=10).std()
+        pd.testing.assert_series_equal(result, expected)
+
+    def test_halflife_matches_pandas_ewm(self, sample_returns):
+        # Regression: is_halflife=True used to pass both span and halflife
+        # to DataFrame.ewm, which pandas rejects as mutually exclusive,
+        # so every halflife call raised ValueError.
+        result = utils.exponential_stdev(sample_returns, window=10, is_halflife=True)
+        expected = sample_returns.ewm(halflife=10, min_periods=10).std()
+        pd.testing.assert_series_equal(result, expected)
+
+    def test_halflife_differs_from_span(self, sample_returns):
+        halflife = utils.exponential_stdev(sample_returns, window=10, is_halflife=True)
+        span = utils.exponential_stdev(sample_returns, window=10)
+        assert not np.allclose(halflife.dropna(), span.dropna())
+
+    def test_halflife_dataframe(self, sample_returns):
+        df = pd.DataFrame({"A": sample_returns, "B": sample_returns * 2})
+        result = utils.exponential_stdev(df, window=10, is_halflife=True)
+        expected = df.ewm(halflife=10, min_periods=10).std()
+        pd.testing.assert_frame_equal(result, expected)
+
+
 class TestValidation:
     """Test input validation."""
 
