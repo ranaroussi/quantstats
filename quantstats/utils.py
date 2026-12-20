@@ -422,11 +422,12 @@ def exponential_stdev(returns, window=30, is_halflife=False):
         Exponential weighted standard deviation
     """
     returns = _prepare_returns(returns)
-    # Set halflife parameter based on is_halflife flag
-    halflife = window if is_halflife else None
-    return returns.ewm(
-        com=None, span=window, halflife=halflife, min_periods=window
-    ).std()
+    # pandas treats com/span/halflife/alpha as mutually exclusive, so pass
+    # only the one the caller asked for. Passing span and halflife together
+    # made every is_halflife=True call raise ValueError.
+    if is_halflife:
+        return returns.ewm(halflife=window, min_periods=window).std()
+    return returns.ewm(span=window, min_periods=window).std()
 
 
 def rebase(prices: Returns, base: float = 100.0) -> Returns:
