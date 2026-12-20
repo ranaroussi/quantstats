@@ -292,6 +292,85 @@ class TestProbabilisticRatio:
 
         assert with_rf < no_rf
 
+    @pytest.mark.parametrize(
+        "fn",
+        [
+            stats.probabilistic_sharpe_ratio,
+            stats.probabilistic_sortino_ratio,
+            stats.probabilistic_adjusted_sortino_ratio,
+        ],
+    )
+    def test_missing_values_excluded_from_observation_count(self, fn):
+        """Missing observations must not inflate n or overstate PSR (#617)."""
+        rng = np.random.default_rng(0)
+        returns = pd.Series(
+            rng.normal(0.001, 0.01, 60),
+            index=pd.bdate_range("2024-01-01", periods=60),
+        )
+        gapped = returns.copy()
+        gapped.iloc[5:35] = np.nan
+
+        assert fn(gapped) == pytest.approx(fn(gapped.dropna()))
+
+    def test_moments_and_count_come_from_prepared_returns(self):
+        """Moments and n must use the same prepared series as the base ratio (#617)."""
+        raw = pd.Series(
+            [1.5, 0.2, 2.0, 0.1, 1.2, 0.05],
+            index=pd.bdate_range("2024-01-01", periods=6),
+        )
+        converted = raw.pct_change().dropna()
+
+        assert stats.probabilistic_sharpe_ratio(raw) == pytest.approx(
+            stats.probabilistic_sharpe_ratio(converted)
+        )
+
+    def test_inf_values_treated_as_missing_consistently(self):
+        """Infinite values cleaned by _prepare_returns must not poison moments or n (#617)."""
+        rng = np.random.default_rng(1)
+        returns = pd.Series(
+            rng.normal(0.002, 0.01, 40),
+            index=pd.bdate_range("2024-01-01", periods=40),
+        )
+        with_inf = returns.copy()
+        with_inf.iloc[10] = np.inf
+        with_inf.iloc[20] = -np.inf
+        clean = returns.drop(index=[returns.index[10], returns.index[20]])
+
+        assert stats.probabilistic_sharpe_ratio(with_inf) == pytest.approx(
+            stats.probabilistic_sharpe_ratio(clean)
+        )
+
+    def test_time_varying_rf_uses_excess_return_moments(self):
+        """With a Series rf, moments and count must reflect excess returns (#617)."""
+        rng = np.random.default_rng(2)
+        idx = pd.bdate_range("2024-01-01", periods=50)
+        returns = pd.Series(rng.normal(0.002, 0.01, 50), index=idx)
+        rf = pd.Series(np.linspace(0.0, 0.005, 50), index=idx)
+
+        excess = returns - rf
+        assert stats.probabilistic_sharpe_ratio(
+            returns, rf=rf, periods=1
+        ) == pytest.approx(stats.probabilistic_sharpe_ratio(excess, rf=0.0, periods=1))
+
+    def test_dataframe_counts_per_column_non_null_observations(self):
+        """DataFrame inputs must count observed values per column (#617)."""
+        rng = np.random.default_rng(3)
+        idx = pd.bdate_range("2024-01-01", periods=60)
+        a = pd.Series(rng.normal(0.001, 0.01, 60), index=idx)
+        b = pd.Series(rng.normal(0.002, 0.015, 60), index=idx)
+        a.iloc[:20] = np.nan
+        b.iloc[40:] = np.nan
+        df = pd.DataFrame({"a": a, "b": b})
+
+        result = stats.probabilistic_sharpe_ratio(df)
+        expected = np.array(
+            [
+                stats.probabilistic_sharpe_ratio(a.dropna()),
+                stats.probabilistic_sharpe_ratio(b.dropna()),
+            ]
+        )
+        np.testing.assert_allclose(result, expected)
+
 
 class TestKellyCriterion:
     """Kelly must return the classic fixed-odds fraction p - q/b.
