@@ -63,6 +63,45 @@ class TestWeeklyAggregation:
         np.testing.assert_allclose(stats.worst(returns, aggregate="W"), weekly.min())
 
 
+class TestAggregatePeriodAliases:
+    """stats docstrings promise aggregate in ('D', 'W', 'M', 'Q', 'Y').
+
+    Only 'ME'/'QE'/'YE' were handled, so 'M'/'Q'/'Y' silently returned
+    the daily series: best(aggregate="M") gave the best day, not month.
+    """
+
+    @staticmethod
+    def _returns():
+        dates = pd.date_range("2024-01-01", periods=60, freq="B")
+        return pd.Series([0.01] * 60, index=dates)
+
+    @pytest.mark.parametrize(
+        "alias,canonical", [("M", "ME"), ("Q", "QE"), ("Y", "YE"), ("A", "YE")]
+    )
+    def test_legacy_alias_matches_canonical(self, alias, canonical):
+        returns = self._returns()
+
+        result = utils.aggregate_returns(returns, alias)
+        expected = utils.aggregate_returns(returns, canonical)
+
+        assert len(result) < len(returns)
+        np.testing.assert_allclose(result.values, expected.values)
+
+    def test_best_month_is_not_best_day(self):
+        returns = self._returns()
+
+        # +1% every business day: the best month compounds well past 1%.
+        assert stats.best(returns, aggregate="M") > 0.2
+        np.testing.assert_allclose(
+            stats.best(returns, aggregate="M"),
+            stats.best(returns, aggregate="ME"),
+        )
+        np.testing.assert_allclose(
+            stats.worst(returns, aggregate="Y"),
+            stats.worst(returns, aggregate="YE"),
+        )
+
+
 class TestPreparePricesGaps:
     """A missing price used to be filled with 0, i.e. a -100% drawdown."""
 

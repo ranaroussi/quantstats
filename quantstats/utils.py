@@ -484,7 +484,8 @@ def aggregate_returns(
     returns : pd.Series or pd.DataFrame
         Returns data
     period : str, optional
-        Time period for aggregation ('month', 'quarter', 'year', etc.)
+        Time period for aggregation ('D', 'W', 'M'/'ME', 'Q'/'QE',
+        'Y'/'YE', 'month', 'quarter', 'year', etc.)
     compounded : bool, default True
         Whether to compound returns
 
@@ -498,8 +499,15 @@ def aggregate_returns(
     if hasattr(returns.index, "tz") and returns.index.tz is not None:
         returns = returns.tz_convert("UTC").tz_localize(None)
 
+    # The stats functions document aggregate as ('D', 'W', 'M', 'Q', 'Y'),
+    # but only the pandas >= 2.2 spellings ('ME', 'QE', 'YE') were handled
+    # below, so 'M'/'Q'/'Y' silently fell through and returned the daily
+    # series unaggregated. Normalize the legacy aliases up front.
+    if isinstance(period, str):
+        period = {"M": "ME", "Q": "QE", "Y": "YE", "A": "YE"}.get(period, period)
+
     # Return original data if no period specified or daily period
-    if period is None or "day" in period:
+    if period is None or period == "D" or "day" in period:
         return returns
 
     index = returns.index
