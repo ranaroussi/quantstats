@@ -930,3 +930,58 @@ class TestConditionalValueAtRisk:
 
         assert list(result.index) == ["a", "b"]
         assert result["b"] == pytest.approx(result["a"] * 2, rel=1e-9)
+
+
+class TestMakeIndexRebalance:
+    """
+    make_index() accepted a rebalance interval (default "1ME", None for
+    never) but ignored it: every value, including None and nonsense
+    strings, silently produced the daily-rebalanced index.
+    """
+
+    @pytest.fixture
+    def two_assets(self):
+        dates = pd.date_range("2023-01-01", periods=10, freq="D")
+        return pd.DataFrame({"A": [0.10] * 10, "B": [0.0] * 10}, index=dates)
+
+    def test_none_is_buy_and_hold(self, two_assets):
+        result = utils.make_index(
+            {"A": 0.5, "B": 0.5}, rebalance=None, returns=two_assets
+        )
+
+        # A grows to 1.1**10 of its half; B stays flat.
+        assert (1 + result).prod() - 1 == pytest.approx(0.5 * (1.1**10 - 1))
+
+    def test_daily_rebalance_resets_weights(self, two_assets):
+        result = utils.make_index(
+            {"A": 0.5, "B": 0.5}, rebalance="1D", returns=two_assets
+        )
+
+        assert (1 + result).prod() - 1 == pytest.approx(1.05**10 - 1)
+
+    def test_monthly_rebalance_resets_at_month_start(self):
+        dates = pd.to_datetime(
+            ["2023-01-30", "2023-01-31", "2023-02-01", "2023-02-02"]
+        )
+        returns = pd.DataFrame({"A": [0.10] * 4, "B": [0.0] * 4}, index=dates)
+
+        result = utils.make_index(
+            {"A": 0.5, "B": 0.5}, rebalance="1ME", returns=returns
+        )
+
+        # Day 2 of each month the winner has drifted above its 50% weight,
+        # so the index return is above 5%; the reset day is exactly 5%.
+        np.testing.assert_allclose(
+            result.values, [0.05, 0.055 / 1.05, 0.05, 0.055 / 1.05]
+        )
+
+    def test_partly_invested_weights_keep_cash(self, two_assets):
+        result = utils.make_index({"A": 0.5}, rebalance="1D", returns=two_assets)
+
+        assert result.iloc[0] == pytest.approx(0.05)
+
+    def test_unknown_interval_is_rejected(self, two_assets):
+        with pytest.raises(ValueError, match="rebalance"):
+            utils.make_index(
+                {"A": 0.5, "B": 0.5}, rebalance="nonsense", returns=two_assets
+            )
