@@ -23,7 +23,7 @@ import threading
 import numpy as _np
 import pandas as _pd
 
-from ._compat import safe_concat, safe_yfinance_download
+from ._compat import get_frequency_alias, safe_concat, safe_yfinance_download
 
 # Type alias for return data
 Returns = _pd.Series | _pd.DataFrame
@@ -994,26 +994,56 @@ def make_index(
     if match_dates:
         index = index[max(index.ne(0).idxmax()) :]
 
-    # Handle case with no rebalancing
+    if len(index) == 0:
+        return _pd.Series(dtype=float, index=index.index)
+
+    weights = _pd.Series(ticker_weights, dtype=float).reindex(index.columns)
+    # Whatever is not invested sits in cash, so weights that do not sum to
+    # 1 (partly invested, or levered) keep their meaning.
+    cash = 1.0 - weights.sum()
+
     if rebalance is None:
-        # Apply weights directly to returns
-        for ticker, weight in ticker_weights.items():
-            index[ticker] = weight * index[ticker]
-        return index.sum(axis=1)
+        # Never rebalance: buy and hold, so each position drifts with its
+        # own growth instead of being reset to its target weight daily.
+        growth = (1.0 + index).cumprod()
+        value = cash + growth.mul(weights, axis=1).sum(axis=1)
+        return value / value.shift(1, fill_value=1.0) - 1.0
 
-    last_day = index.index[-1]
+    if not isinstance(rebalance, str):
+        raise ValueError(
+            "rebalance must be a pandas resample interval or None, "
+            f"got {rebalance!r}"
+        )
+    if not isinstance(index.index, _pd.DatetimeIndex):
+        raise ValueError(
+            "rebalance intervals need a DatetimeIndex; "
+            "pass rebalance=None for buy-and-hold"
+        )
 
-    # Apply weights to each ticker's returns
-    # For a weighted portfolio, each day's portfolio return is sum of (weight * asset_return)
-    for ticker, weight in ticker_weights.items():
-        index[ticker] = weight * index[ticker]
+    # "1ME" and friends only parse on pandas 2.2+; translate the unit the
+    # same way safe_resample() does so the default works on older pandas.
+    multiplier = rebalance[: len(rebalance) - len(rebalance.lstrip("0123456789"))]
+    unit = rebalance[len(multiplier) :]
+    freq = multiplier + get_frequency_alias(unit)
+    try:
+        _pd.tseries.frequencies.to_offset(freq)
+    except ValueError:
+        raise ValueError(
+            "rebalance must be a pandas resample interval or None, "
+            f"got {rebalance!r}"
+        ) from None
 
-    # Calculate daily portfolio returns as sum of weighted asset returns
-    portfolio_returns = index.sum(axis=1)
-
-    # Remove rows where all values are NaN
-    portfolio_returns = portfolio_returns.dropna()
-    return portfolio_returns[portfolio_returns.index <= last_day]
+    # Rebalance at the start of every interval: within an interval each
+    # position drifts from its target weight, and the daily index return
+    # is the change in total portfolio value (cash included).
+    growth = (1.0 + index).groupby(_pd.Grouper(freq=freq)).cumprod()
+    value = cash + growth.mul(weights, axis=1).sum(axis=1)
+    previous = value.shift(1)
+    # The first day of an interval is measured against the freshly
+    # rebalanced portfolio, whose value is 1 by construction.
+    segment_start = value.index.to_series().groupby(_pd.Grouper(freq=freq)).cumcount()
+    previous = previous.where(segment_start > 0, 1.0)
+    return value / previous - 1.0
 
 
 def make_portfolio(returns, start_balance=1e5, mode="comp", round_to=None):
