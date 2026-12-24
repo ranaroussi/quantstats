@@ -3596,15 +3596,9 @@ def montecarlo_cagr(returns, sims=1000, seed=None):
     n_periods = len(mc.data)
     years = n_periods / 252  # Assume daily data
 
-    cagr_values = []
-    for col in mc.data.columns:
-        terminal = mc.data[col].iloc[-1]
-        # CAGR = (1 + total_return)^(1/years) - 1
-        if terminal > -1:  # Avoid invalid values
-            cagr_val = (1 + terminal) ** (1 / years) - 1
-            cagr_values.append(cagr_val)
-
-    cagr_series = _pd.Series(cagr_values)
+    # Zero terminal wealth is a total loss. Only negative wealth is invalid.
+    terminal = mc.data.iloc[-1]
+    cagr_series = (1 + terminal[terminal >= -1]) ** (1 / years) - 1
     return {
         "min": cagr_series.min(),
         "max": cagr_series.max(),
