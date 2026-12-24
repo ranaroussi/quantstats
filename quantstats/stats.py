@@ -1333,12 +1333,13 @@ def probabilistic_ratio(
     # sortino() handle rf. rf used to be ignored here and then subtracted from
     # the finished ratio, which mixed an annualized rate into a per-period
     # statistic.
-    if base.lower() == "sharpe":
-        base = sharpe(series, rf=rf, periods=periods, annualize=False, smart=smart)
-    elif base.lower() == "sortino":
-        base = sortino(series, rf=rf, periods=periods, annualize=False, smart=smart)
-    elif base.lower() == "adjusted_sortino":
-        base = adjusted_sortino(
+    base_name = base.lower()
+    if base_name == "sharpe":
+        base_val = sharpe(series, rf=rf, periods=periods, annualize=False, smart=smart)
+    elif base_name == "sortino":
+        base_val = sortino(series, rf=rf, periods=periods, annualize=False, smart=smart)
+    elif base_name == "adjusted_sortino":
+        base_val = adjusted_sortino(
             series, rf=rf, periods=periods, annualize=False, smart=smart
         )
     else:
@@ -1346,22 +1347,26 @@ def probabilistic_ratio(
             f"Invalid metric '{base}'. Must be one of: 'sharpe', 'sortino', or 'adjusted_sortino'"
         )
 
+    # Prepare returns the same way sharpe()/sortino() do so the base ratio,
+    # higher moments, and observation count all describe the same sample.
+    prepared = _utils._prepare_returns(series, rf, periods)
+
     # Calculate higher moments for adjustment. kurtosis() returns *excess*
     # kurtosis; the estimator below is defined on raw kurtosis (3 under
     # normality), so convert rather than subtracting 3 a second time.
-    skew_no = skew(series, prepare_returns=False)
-    kurtosis_no = kurtosis(series, prepare_returns=False) + 3
+    skew_no = skew(prepared, prepare_returns=False)
+    kurtosis_no = kurtosis(prepared, prepare_returns=False) + 3
 
-    n = len(series)
+    n = prepared.count()
 
     # Standard error of the ratio (Bailey & Lopez de Prado, 2012). Reduces to
     # Lo's (1 + SR^2 / 2) / (n - 1) for normally distributed returns.
     sigma_sr = _np.sqrt(
-        (1 - (skew_no * base) + (((kurtosis_no - 1) / 4) * base**2)) / (n - 1)
+        (1 - (skew_no * base_val) + (((kurtosis_no - 1) / 4) * base_val**2)) / (n - 1)
     )
 
     # Probability that the true ratio is greater than zero
-    psr = _norm.cdf(base / sigma_sr)
+    psr = _norm.cdf(base_val / sigma_sr)
 
     return psr
 
