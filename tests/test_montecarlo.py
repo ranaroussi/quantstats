@@ -154,6 +154,21 @@ class TestStatsMonteCarlo:
         assert mc.bust_probability is not None
         assert mc.goal_probability is not None
 
+    def test_montecarlo_cagr_total_loss(self):
+        returns = pd.Series([0.05, -1.0, 0.10])
+        result = stats.montecarlo_cagr(returns, sims=10, seed=42)
+
+        for key in ("min", "max", "mean", "median", "percentile_5", "percentile_95"):
+            assert result[key] == -1.0
+        assert result["std"] == 0.0
+
+    def test_montecarlo_cagr_positive_wealth(self):
+        returns = pd.Series([0.01, -0.02, 0.015])
+        result = stats.montecarlo_cagr(returns, sims=10, seed=42)
+
+        expected = (1.01 * 0.98 * 1.015) ** (252 / 3) - 1
+        assert np.isclose(result["mean"], expected)
+
 
 class TestMonteCarloEdgeCases:
     """Test edge cases for Monte Carlo simulations."""
