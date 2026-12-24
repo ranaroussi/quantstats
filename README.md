@@ -198,6 +198,20 @@ To view a complete list of available methods, run:
 
 **\*\*\* Full documentation coming soon \*\*\***
 
+### Using prices as input
+
+Pass periodic returns (for example, `0.01` for a 1% gain), not raw prices.
+Some functions try to detect prices automatically, but this can miss price
+series that never exceed 1. Convert known price data explicitly before analysis:
+
+```python
+import pandas as pd
+
+prices = pd.Series([0.50, 0.55, 0.52], index=pd.date_range("2026-01-01", periods=3))
+returns = prices.sort_index().pct_change(fill_method=None).dropna()
+# Pass returns to QuantStats. These prices yield +10% and about -5.45%.
+```
+
 ### Important: Period-Based vs Trade-Based Metrics
 
 QuantStats analyzes **return series** (daily, weekly, monthly returns), not discrete trade data. This means:
