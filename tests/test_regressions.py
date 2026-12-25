@@ -930,3 +930,28 @@ class TestConditionalValueAtRisk:
 
         assert list(result.index) == ["a", "b"]
         assert result["b"] == pytest.approx(result["a"] * 2, rel=1e-9)
+
+
+class TestInformationRatioDataFrame:
+    """information_ratio should support DataFrame inputs with a Series benchmark."""
+
+    def test_dataframe_matches_per_column_series(self):
+        idx = pd.date_range("2024-01-01", periods=6, freq="B")
+        bench = pd.Series([0.005, 0.002, -0.001, 0.003, 0.004, 0.001], index=idx)
+        df = pd.DataFrame(
+            {
+                "active": [0.01, 0.02, -0.01, 0.03, 0.01, 0.005],
+                "identical": bench.to_list(),
+            },
+            index=idx,
+        )
+
+        result = stats.information_ratio(df, bench, prepare_returns=False)
+
+        assert isinstance(result, pd.Series)
+        assert list(result.index) == ["active", "identical"]
+        expected_active = stats.information_ratio(
+            df["active"], bench, prepare_returns=False
+        )
+        assert np.isclose(result["active"], expected_active)
+        assert result["identical"] == 0.0
