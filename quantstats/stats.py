@@ -2913,12 +2913,17 @@ def information_ratio(returns, benchmark, prepare_returns=True):
     # Calculate active returns (returns - benchmark). The already-prepared
     # benchmark is used directly; preparing it a second time here re-ran the
     # price/return detection on data that had just been normalized.
-    diff_rets = returns - benchmark
+    if isinstance(returns, _pd.DataFrame) and isinstance(benchmark, _pd.Series):
+        diff_rets = returns.sub(benchmark, axis=0)
+    else:
+        diff_rets = returns - benchmark
 
     # Calculate tracking error (standard deviation of active returns)
     std = diff_rets.std()
 
     # Return Information Ratio (active return / tracking error)
+    if isinstance(std, _pd.Series):
+        return (diff_rets.mean() / std).where(std != 0, 0.0)
     if std != 0:
         return diff_rets.mean() / std
     return 0
