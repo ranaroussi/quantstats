@@ -422,11 +422,9 @@ def exponential_stdev(returns, window=30, is_halflife=False):
         Exponential weighted standard deviation
     """
     returns = _prepare_returns(returns)
-    # Set halflife parameter based on is_halflife flag
-    halflife = window if is_halflife else None
-    return returns.ewm(
-        com=None, span=window, halflife=halflife, min_periods=window
-    ).std()
+    # Pandas accepts only one decay parameter at a time.
+    decay = {"halflife": window} if is_halflife else {"span": window}
+    return returns.ewm(min_periods=window, **decay).std()
 
 
 def rebase(prices: Returns, base: float = 100.0) -> Returns:
