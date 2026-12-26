@@ -2339,26 +2339,15 @@ def profit_ratio(returns, prepare_returns=True):
         returns = _utils._prepare_returns(returns)
 
     def _profit_ratio(ret):
-        # Separate wins and losses
-        wins = ret[ret >= 0]
-        loss = ret[ret < 0]
-
-        # Handle edge cases
-        win_count = len(wins)
-        loss_count = len(loss)
-
+        # Match win_rate: flat periods and gaps are neither wins nor losses.
+        # The common denominator of the two frequencies cancels.
+        win_count = int((ret > 0).sum())
+        loss_count = int((ret < 0).sum())
         if win_count == 0:
             return 0.0
         if loss_count == 0:
             return _np.nan
-
-        # Calculate win and loss ratios
-        win_ratio = abs(wins.mean() / win_count) if win_count > 0 else 0
-        loss_ratio = abs(loss.mean() / loss_count) if loss_count > 0 else 0
-
-        if loss_ratio == 0:
-            return _np.nan
-        return win_ratio / loss_ratio
+        return win_count / loss_count
 
     # Handle DataFrame by applying to each column
     if isinstance(returns, _pd.DataFrame):
