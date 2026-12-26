@@ -118,6 +118,25 @@ class TestAggregateReturns:
         assert len(result) <= len(returns)
 
 
+class TestExponentialStdev:
+    @pytest.mark.parametrize("is_halflife", [False, True])
+    @pytest.mark.parametrize("as_dataframe", [False, True])
+    def test_decay_parameter(self, sample_returns, is_halflife, as_dataframe):
+        returns = sample_returns
+        if as_dataframe:
+            returns = pd.DataFrame({"A": returns, "B": returns * 0.5})
+        window = 10
+        decay = {"halflife": window} if is_halflife else {"span": window}
+        expected = returns.ewm(min_periods=window, **decay).std()
+
+        actual = utils.exponential_stdev(returns, window, is_halflife)
+
+        if as_dataframe:
+            pd.testing.assert_frame_equal(actual, expected)
+        else:
+            pd.testing.assert_series_equal(actual, expected)
+
+
 class TestRebase:
     """Test rebase function."""
 
