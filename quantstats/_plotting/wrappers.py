@@ -398,7 +398,7 @@ def snapshot(
 
     # Show plot if requested
     if show:
-        _plt.show(block=False)
+        _plt.show()
 
     _plt.close()
 
@@ -566,7 +566,7 @@ def earnings(
 
     # Show plot if requested
     if show:
-        _plt.show(block=False)
+        _plt.show()
 
     _plt.close()
 
@@ -1869,7 +1869,7 @@ def monthly_heatmap(
 
     # Show plot if requested
     if show:
-        _plt.show(block=False)
+        _plt.show()
 
     _plt.close()
 
