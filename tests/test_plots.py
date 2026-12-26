@@ -155,3 +155,64 @@ class TestPlotOptions:
         """Test plot without subtitle."""
         fig = plots.returns(sample_returns, subtitle=False, show=False)
         assert fig is not None
+
+
+class TestShowBlocking:
+    """Regression tests for #592.
+
+    Plot functions used to call ``plt.show(block=False)`` and then
+    ``plt.close()`` immediately. In a plain script with a GUI backend the
+    non-blocking show() returns before the window is drawn, so close()
+    destroys it and nothing is ever displayed. show() must be called
+    without ``block=False`` so matplotlib applies its default: block in a
+    non-interactive script, return immediately in interactive/notebook
+    sessions.
+    """
+
+    @pytest.mark.parametrize(
+        "plot_name",
+        [
+            "snapshot",
+            "earnings",
+            "monthly_heatmap",
+            "yearly_returns",
+            "returns",
+            "histogram",
+            "rolling_sharpe",
+            "rolling_beta",
+            "drawdowns_periods",
+            "distribution",
+        ],
+    )
+    def test_show_does_not_pass_block_false(
+        self, plot_name, sample_returns, sample_benchmark, monkeypatch
+    ):
+        import matplotlib.pyplot as plt
+
+        calls = []
+        monkeypatch.setattr(
+            plt, "show", lambda *args, **kwargs: calls.append((args, kwargs))
+        )
+
+        plot = getattr(plots, plot_name)
+        if plot_name in ("histogram", "rolling_beta"):
+            plot(sample_returns, sample_benchmark, show=True)
+        else:
+            plot(sample_returns, show=True)
+
+        assert len(calls) == 1
+        args, kwargs = calls[0]
+        assert kwargs.get("block") is not False
+
+    def test_show_false_never_calls_show(self, sample_returns, monkeypatch):
+        import matplotlib.pyplot as plt
+
+        calls = []
+        monkeypatch.setattr(
+            plt, "show", lambda *args, **kwargs: calls.append((args, kwargs))
+        )
+
+        fig = plots.snapshot(sample_returns, show=False)
+
+        assert fig is not None
+        assert calls == []
