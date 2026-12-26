@@ -1585,25 +1585,30 @@ def gain_to_pain_ratio(returns, rf=0, resolution="D"):
     """
     Calculate Jack Schwager's Gain-to-Pain Ratio (GPR).
 
-    This ratio measures the total gains divided by the total losses,
-    providing a simple measure of how much profit is generated per
-    unit of loss. Higher values indicate better performance.
+    First sum returns within each period at the requested resolution.
+    Then divide the sum of all period returns (including losses) by the
+    absolute sum of the negative period returns. Unlike profit factor, the
+    numerator is net return, not the sum of winning returns. Returns NaN
+    when there are no negative periods.
 
     Args:
-        returns (pd.Series): Return series to analyze
-        rf (float): Risk-free rate (default: 0)
-        resolution (str): Resampling frequency ('D', 'W', 'M', etc.)
+        returns (pd.Series or pd.DataFrame): Return series or frame to analyze.
+        rf (float): Accepted for API compatibility; not used in this calculation.
+        resolution (str): Resampling frequency ('D', 'W', 'ME', etc.)
 
     Returns:
-        float: Gain-to-Pain ratio
+        float or pd.Series: Gain-to-Pain ratio, per column for DataFrame input.
 
     Example:
-        >>> returns = pd.Series([0.01, -0.02, 0.03, -0.01, 0.02])
-        >>> gpr = gain_to_pain_ratio(returns)
-        >>> print(f"Gain-to-Pain ratio: {gpr:.4f}")
+        >>> returns = pd.Series([0.03, -0.01], index=pd.date_range("2024-01-01", periods=2))
+        >>> round(gain_to_pain_ratio(returns), 2)
+        2.0
 
     Note:
-        See here for more info: https://archive.is/wip/2rwFW
+        Schwager's definition uses monthly returns. Pass resolution="ME" to
+        aggregate by month end rather than using the daily default.
+        See Appendix A in Schwager's Hedge Fund Market Wizards:
+        https://www.oreilly.com/library/view/hedge-fund-market/9781118283615/xhtml/Appendix01.html
     Note:
         Computed from the return series, not from discrete trades. A single
         multi-day trade spanning three up days and two down days counts as
