@@ -527,6 +527,30 @@ class TestRollingGreeksAlpha:
             assert rolling["beta"].iloc[end - 1] == pytest.approx(beta)
             assert rolling["alpha"].iloc[end - 1] == pytest.approx(alpha)
 
+    def test_repeated_timestamps_keep_each_window_in_order(self):
+        idx = pd.to_datetime(["2025-01-02", "2025-01-03", "2025-01-03", "2025-01-06"])
+        bench = pd.Series([0.01, -0.02, 0.03, -0.01], index=idx)
+        strat = pd.Series([0.02, -0.01, 0.01, 0.04], index=idx)
+
+        rolling = stats.rolling_greeks(strat, bench, periods=3)
+
+        pd.testing.assert_index_equal(rolling.index, idx)
+        assert rolling.iloc[:2].isna().all().all()
+        for end in (3, 4):
+            window = slice(end - 3, end)
+            beta, alpha = np.polyfit(bench.iloc[window], strat.iloc[window], 1)
+            assert rolling["beta"].iloc[end - 1] == pytest.approx(beta)
+            assert rolling["alpha"].iloc[end - 1] == pytest.approx(alpha)
+
+    def test_empty_inputs_keep_the_result_columns(self):
+        empty = pd.Series(index=pd.DatetimeIndex([]), dtype=float)
+
+        rolling = stats.rolling_greeks(empty, empty, periods=3)
+
+        assert rolling.empty
+        assert list(rolling.columns) == ["beta", "alpha"]
+        pd.testing.assert_index_equal(rolling.index, empty.index)
+
     def test_alpha_responds_to_a_regime_change(self):
         rng = np.random.default_rng(7)
         idx = pd.bdate_range("2020-01-01", periods=504)

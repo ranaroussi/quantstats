@@ -3023,7 +3023,9 @@ def rolling_greeks(returns, benchmark, periods=252, prepare_returns=True):
     df = df.fillna(0)
 
     # Calculate rolling correlation and standard deviations
-    corr = df.rolling(int(periods)).corr().unstack()["returns"]["benchmark"]
+    # Only the cross-correlation is needed. Unstacking the full matrix
+    # would require unique timestamps and lose the columns on empty input.
+    corr = df["returns"].rolling(int(periods)).corr(df["benchmark"])
     std = df.rolling(int(periods)).std()
 
     # Calculate rolling beta (protect against division by zero)
