@@ -174,6 +174,71 @@ class TestMetrics:
         # Results should be different
         assert not result_no_rf.equals(result_with_rf)
 
+    def test_metrics_risk_of_ruin_pct_scaling(self, capsys):
+        """Test Risk of Ruin is scaled by pct for as_pct, internal, and display modes."""
+        dates = pd.date_range("2020-01-01", periods=4, freq="D")
+        # 1 win, 3 losses -> win_rate = 0.25 -> ((1 - 0.25) / (1 + 0.25)) ** 4 = 0.1296
+        returns = pd.Series([0.02, -0.01, -0.02, -0.01], index=dates, name="Strategy")
+
+        decimal_metrics = reports.metrics(
+            returns, display=False, mode="full", prepare_returns=False
+        )
+        assert decimal_metrics.loc["Risk of Ruin", "Strategy"] == pytest.approx(0.13)
+
+        pct_metrics = reports.metrics(
+            returns, display=False, mode="full", as_pct=True, prepare_returns=False
+        )
+        assert pct_metrics.loc["Risk of Ruin", "Strategy"] == pytest.approx(12.96)
+
+        internal_metrics = reports.metrics(
+            returns,
+            display=False,
+            mode="full",
+            internal="True",
+            prepare_returns=False,
+        )
+        assert internal_metrics.loc["Risk of Ruin", "Strategy"] == "12.96%"
+
+        reports.metrics(returns, display=True, mode="full", prepare_returns=False)
+        captured = capsys.readouterr()
+        ror_lines = [
+            line for line in captured.out.splitlines() if "Risk of Ruin" in line
+        ]
+        assert len(ror_lines) == 1
+        assert "12.96%" in ror_lines[0]
+
+    def test_metrics_risk_of_ruin_pct_with_benchmark(self):
+        """Test Risk of Ruin percentage scaling for both strategy and benchmark columns."""
+        dates = pd.date_range("2020-01-01", periods=4, freq="D")
+        # 0 wins, 4 losses -> risk_of_ruin = 1.0 (100.0%)
+        strategy = pd.Series([-0.02, -0.01, -0.03, -0.01], index=dates, name="Strategy")
+        # 1 win, 3 losses -> risk_of_ruin = 0.1296 (12.96%)
+        benchmark = pd.Series(
+            [0.02, -0.01, -0.02, -0.01], index=dates, name="Benchmark"
+        )
+
+        pct_metrics = reports.metrics(
+            strategy,
+            benchmark=benchmark,
+            display=False,
+            mode="full",
+            as_pct=True,
+            prepare_returns=False,
+        )
+        assert pct_metrics.loc["Risk of Ruin", "Strategy"] == pytest.approx(100.0)
+        assert pct_metrics.loc["Risk of Ruin", "Benchmark"] == pytest.approx(12.96)
+
+        internal_metrics = reports.metrics(
+            strategy,
+            benchmark=benchmark,
+            display=False,
+            mode="full",
+            internal="True",
+            prepare_returns=False,
+        )
+        assert internal_metrics.loc["Risk of Ruin", "Strategy"] == "100.0%"
+        assert internal_metrics.loc["Risk of Ruin", "Benchmark"] == "12.96%"
+
 
 class TestMatchDates:
     """Test date matching functionality."""
