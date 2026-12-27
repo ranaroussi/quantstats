@@ -1664,26 +1664,32 @@ def cagr(
 
     # `rf` is accepted for API compatibility but is not subtracted here,
     # matching long-standing behaviour.
-    total = _utils._prepare_returns(returns, rf, apply_rf=False)
+    prepared = _utils._prepare_returns(returns, rf, apply_rf=False)
 
     # Calculate total return
     if compounded:
-        total = comp(total)
+        total = comp(prepared)
     else:
-        total = _np.sum(total, axis=0)
+        total = _np.sum(prepared, axis=0)
 
-    # Calculate time period in years using trading periods
-    # This is consistent with how Sharpe, Sortino, and other metrics
-    # handle annualization in quantstats
-    years = returns.count() / periods
+    # Calculate time period in years using observed prepared return periods.
+    # Counting on `prepared` rather than raw `returns` ensures price inputs
+    # (whose initial pct_change() is NaN) and cleaned inf values are
+    # annualized over the actual number of return observations.
+    years = _np.asarray(prepared.count() / periods, dtype=float)
 
     # Geometric growth rate. Terminal wealth below zero is reachable with
     # compounded=False once summed returns pass -100%; it has no real-valued
     # growth rate, so report NaN. Taking abs() here used to turn a total
-    # wipeout into a positive CAGR.
+    # wipeout into a positive CAGR. Zero observed return periods likewise
+    # have no defined growth rate.
     wealth = _np.asarray(total + 1.0, dtype=float)
-    with _np.errstate(invalid="ignore"):
-        res = _np.where(wealth < 0, _np.nan, _np.abs(wealth) ** (1.0 / years) - 1)
+    with _np.errstate(divide="ignore", invalid="ignore"):
+        res = _np.where(
+            (wealth < 0) | (years <= 0),
+            _np.nan,
+            _np.abs(wealth) ** (1.0 / years) - 1,
+        )
     if res.ndim == 0:
         res = float(res)
 
