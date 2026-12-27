@@ -2270,8 +2270,8 @@ def payoff_ratio(returns, prepare_returns=True):
         returns = _utils._prepare_returns(returns)
 
     # Calculate ratio of average win to absolute average loss
-    avg_loss_val = avg_loss(returns)
-    avg_win_val = avg_win(returns)
+    avg_loss_val = avg_loss(returns, prepare_returns=False)
+    avg_win_val = avg_win(returns, prepare_returns=False)
 
     # Handle both Series (DataFrame input) and scalar (Series input) cases
     if isinstance(avg_loss_val, _pd.Series):
@@ -2445,7 +2445,11 @@ def cpc_index(returns, prepare_returns=True):
         returns = _utils._prepare_returns(returns)
 
     # Calculate composite metric
-    return profit_factor(returns) * win_rate(returns) * win_loss_ratio(returns)
+    return (
+        profit_factor(returns, prepare_returns=False)
+        * win_rate(returns, prepare_returns=False)
+        * win_loss_ratio(returns, prepare_returns=False)
+    )
 
 
 def common_sense_ratio(returns, prepare_returns=True):
@@ -2478,7 +2482,9 @@ def common_sense_ratio(returns, prepare_returns=True):
         returns = _utils._prepare_returns(returns)
 
     # Calculate composite metric
-    return profit_factor(returns) * tail_ratio(returns)
+    return profit_factor(returns, prepare_returns=False) * tail_ratio(
+        returns, prepare_returns=False
+    )
 
 
 def outlier_win_ratio(returns, quantile=0.99, prepare_returns=True):
@@ -2805,8 +2811,8 @@ def kelly_criterion(returns, prepare_returns=True):
     """
     if prepare_returns:
         returns = _utils._prepare_returns(returns)
-    win_loss_ratio = payoff_ratio(returns)
-    win_prob = win_rate(returns)
+    win_loss_ratio = payoff_ratio(returns, prepare_returns=False)
+    win_prob = win_rate(returns, prepare_returns=False)
     lose_prob = 1 - win_prob
 
     # Handle both Series (DataFrame input) and scalar (Series input) cases

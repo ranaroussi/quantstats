@@ -930,3 +930,69 @@ class TestConditionalValueAtRisk:
 
         assert list(result.index) == ["a", "b"]
         assert result["b"] == pytest.approx(result["a"] * 2, rel=1e-9)
+
+
+class TestCompositeTradeRatiosPrepareReturns:
+    """
+    Composite trade-ratio metrics (payoff_ratio, kelly_criterion, cpc_index,
+    common_sense_ratio) prepared returns at the top level and then called inner
+    helpers with default prepare_returns=True. Any all-non-negative return
+    series containing a return > 1.0 triggered a second pct_change() inside
+    those helpers, fabricating negative losses.
+    """
+
+    def test_all_non_negative_returns_above_one_not_reprepared(self):
+        idx = pd.date_range("2020-01-01", periods=3, freq="D")
+        returns = pd.Series([0.5, 1.5, 0.2], index=idx)
+
+        assert np.isnan(stats.payoff_ratio(returns, prepare_returns=False))
+        assert np.isnan(stats.win_loss_ratio(returns, prepare_returns=False))
+        assert np.isnan(stats.kelly_criterion(returns, prepare_returns=False))
+        assert np.isnan(stats.cpc_index(returns, prepare_returns=False))
+        assert np.isposinf(stats.common_sense_ratio(returns, prepare_returns=False))
+
+    @pytest.mark.parametrize(
+        "prices",
+        [
+            [10.0, 25.0, 30.0],
+            [10.0, 15.0, 37.5, 45.0],
+        ],
+    )
+    def test_prices_with_large_gain_not_double_prepared(self, prices):
+        idx = pd.date_range("2020-01-01", periods=len(prices), freq="D")
+        series = pd.Series(prices, index=idx)
+
+        assert np.isnan(stats.payoff_ratio(series))
+        assert np.isnan(stats.kelly_criterion(series))
+        assert np.isnan(stats.cpc_index(series))
+        assert np.isposinf(stats.common_sense_ratio(series))
+
+    def test_dataframe_column_with_large_returns_not_reprepared(self):
+        idx = pd.date_range("2020-01-01", periods=3, freq="D")
+        frame = pd.DataFrame(
+            {
+                "all_positive": [0.5, 1.5, 0.2],
+                "mixed": [0.2, -0.1, 0.3],
+            },
+            index=idx,
+        )
+
+        payoff = stats.payoff_ratio(frame, prepare_returns=False)
+        kelly = stats.kelly_criterion(frame, prepare_returns=False)
+        cpc = stats.cpc_index(frame, prepare_returns=False)
+        csr = stats.common_sense_ratio(frame, prepare_returns=False)
+
+        assert np.isnan(payoff["all_positive"])
+        assert payoff["mixed"] == pytest.approx(2.5)
+
+        assert np.isnan(kelly["all_positive"])
+        assert kelly["mixed"] == pytest.approx((2.5 * (2 / 3) - (1 / 3)) / 2.5)
+
+        assert np.isnan(cpc["all_positive"])
+        assert cpc["mixed"] == pytest.approx(5.0 * (2 / 3) * 2.5)
+
+        assert csr["all_positive"] == pytest.approx(0.0)
+        assert csr["mixed"] == pytest.approx(
+            stats.profit_factor(frame["mixed"], prepare_returns=False)
+            * stats.tail_ratio(frame["mixed"], prepare_returns=False)
+        )
