@@ -668,7 +668,57 @@ class TestSeriesRiskFreeRate:
 
         assert utils._rf_is_nonzero(pd.Series([0.0, 0.0, 0.0], index=idx)) is False
         assert utils._rf_is_nonzero(pd.Series([0.0, 0.01, 0.0], index=idx)) is True
+        assert utils._rf_is_nonzero(pd.Series([0.0, -0.01, 0.0], index=idx)) is True
         assert utils._rf_is_nonzero(0.0) is False
+
+
+class TestNegativeScalarRiskFreeRate:
+    """Negative scalar risk-free rates were silently treated as zero."""
+
+    def test_rf_is_nonzero_handles_negative_and_missing_scalars(self):
+        assert utils._rf_is_nonzero(-0.05) is True
+        assert utils._rf_is_nonzero(np.float64(-0.01)) is True
+        assert utils._rf_is_nonzero(0.05) is True
+        assert utils._rf_is_nonzero(0.0) is False
+        assert utils._rf_is_nonzero(-0.0) is False
+        assert utils._rf_is_nonzero(None) is False
+        assert utils._rf_is_nonzero(float("nan")) is False
+        assert utils._rf_is_nonzero(pd.DataFrame({"a": [0.0, -0.01]})) is True
+        assert utils._rf_is_nonzero(pd.DataFrame({"a": [0.0, np.nan]})) is False
+
+    def test_prepare_returns_applies_negative_scalar_rf(self, daily_returns):
+        scalar_excess = utils._prepare_returns(daily_returns, rf=-0.05, nperiods=252)
+        series_rf = pd.Series(-0.05, index=daily_returns.index)
+        series_excess = utils._prepare_returns(
+            daily_returns, rf=series_rf, nperiods=252
+        )
+        expected = utils.to_excess_returns(daily_returns, -0.05, nperiods=252)
+
+        pd.testing.assert_series_equal(scalar_excess, expected)
+        pd.testing.assert_series_equal(scalar_excess, series_excess, check_names=False)
+
+    def test_sharpe_and_sortino_apply_negative_scalar_rf(self, daily_returns):
+        series_rf = pd.Series(-0.05, index=daily_returns.index)
+
+        assert stats.sharpe(daily_returns, rf=-0.05) == pytest.approx(
+            stats.sharpe(daily_returns, rf=series_rf)
+        )
+        assert stats.sharpe(daily_returns, rf=-0.05) > stats.sharpe(
+            daily_returns, rf=0.0
+        )
+        assert stats.sortino(daily_returns, rf=-0.05) == pytest.approx(
+            stats.sortino(daily_returns, rf=series_rf)
+        )
+
+    def test_negative_scalar_rf_requires_periods_when_missing(self, daily_returns):
+        with pytest.raises(ValueError, match="periods"):
+            stats.sharpe(daily_returns, rf=-0.05, periods=None)
+        with pytest.raises(ValueError, match="periods"):
+            stats.sortino(daily_returns, rf=-0.05, periods=None)
+        with pytest.raises(Exception, match="periods_per_year"):
+            stats.rolling_sharpe(daily_returns, rf=-0.05, periods_per_year=None)
+        with pytest.raises(Exception, match="periods_per_year"):
+            stats.rolling_sortino(daily_returns, rf=-0.05, periods_per_year=None)
 
 
 class TestSingleColumnDataFrameReports:
