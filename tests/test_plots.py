@@ -5,11 +5,18 @@ Tests for quantstats.plots module
 import os
 import tempfile
 
+import matplotlib
+
+matplotlib.use("Agg")
+
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import pytest
 
-from quantstats import plots
+from quantstats import plots, stats
+from quantstats._compat import safe_resample
+from quantstats._plotting import core
 
 
 @pytest.fixture
@@ -155,3 +162,125 @@ class TestPlotOptions:
         """Test plot without subtitle."""
         fig = plots.returns(sample_returns, subtitle=False, show=False)
         assert fig is not None
+
+
+class TestPlotTimeseriesResample:
+    """Regression tests for resampling cumulative/level series in plot_timeseries."""
+
+    @staticmethod
+    def _line_ydata_by_label(fig):
+        return {line.get_label(): line.get_ydata() for line in fig.axes[0].lines}
+
+    def test_non_compound_resample_uses_last_for_series_and_benchmark(self):
+        idx = pd.bdate_range("2024-01-01", "2024-02-29")
+        returns = pd.Series(0.01, index=idx, name="Strategy")
+        benchmark = pd.Series(0.005, index=idx, name="Benchmark")
+
+        fig = core.plot_timeseries(
+            returns,
+            benchmark,
+            compound=False,
+            resample="ME",
+            show=False,
+        )
+        try:
+            lines = self._line_ydata_by_label(fig)
+            expected_ret = safe_resample(returns.cumsum(), "ME", "last").to_numpy()
+            expected_bench = safe_resample(benchmark.cumsum(), "ME", "last").to_numpy()
+
+            np.testing.assert_allclose(lines["Strategy"], expected_ret)
+            np.testing.assert_allclose(lines["Benchmark"], expected_bench)
+        finally:
+            plt.close(fig)
+
+    def test_non_compound_resample_uses_last_for_dataframe(self):
+        idx = pd.bdate_range("2024-01-01", "2024-02-29")
+        df = pd.DataFrame(
+            {"A": 0.01, "B": -0.005},
+            index=idx,
+        )
+
+        fig = core.plot_timeseries(df, compound=False, resample="ME", show=False)
+        try:
+            lines = self._line_ydata_by_label(fig)
+            expected = safe_resample(df.cumsum(), "ME", "last")
+
+            np.testing.assert_allclose(lines["A"], expected["A"].to_numpy())
+            np.testing.assert_allclose(lines["B"], expected["B"].to_numpy())
+        finally:
+            plt.close(fig)
+
+    def test_compound_resample_uses_last(self):
+        idx = pd.bdate_range("2024-01-01", "2024-02-29")
+        returns = pd.Series(0.01, index=idx, name="Strategy")
+        benchmark = pd.Series(0.005, index=idx, name="Benchmark")
+
+        fig = core.plot_timeseries(
+            returns,
+            benchmark,
+            compound=True,
+            resample="ME",
+            show=False,
+        )
+        try:
+            lines = self._line_ydata_by_label(fig)
+            expected_ret = safe_resample(
+                stats.compsum(returns), "ME", "last"
+            ).to_numpy()
+            expected_bench = safe_resample(
+                stats.compsum(benchmark), "ME", "last"
+            ).to_numpy()
+
+            np.testing.assert_allclose(lines["Strategy"], expected_ret)
+            np.testing.assert_allclose(lines["Benchmark"], expected_bench)
+        finally:
+            plt.close(fig)
+
+    def test_raw_data_drawdown_resample_uses_last(self):
+        idx = pd.bdate_range("2024-01-01", "2024-02-29")
+        returns = pd.Series([-0.10] + [0.0] * (len(idx) - 1), index=idx, name="DD")
+
+        fig = plots.drawdown(returns, resample="ME", show=False)
+        try:
+            lines = self._line_ydata_by_label(fig)
+            np.testing.assert_allclose(lines["DD"], [-0.10, -0.10])
+        finally:
+            plt.close(fig)
+
+    def test_returns_and_log_returns_wrappers_non_compound_resample(self):
+        idx = pd.bdate_range("2024-01-01", "2024-02-29")
+        returns = pd.Series(0.01, index=idx, name="Strategy")
+        expected = safe_resample(returns.cumsum(), "ME", "last").to_numpy()
+
+        for plot_fn in (plots.returns, plots.log_returns):
+            fig = plot_fn(
+                returns,
+                compound=False,
+                resample="ME",
+                prepare_returns=False,
+                show=False,
+            )
+            try:
+                lines = self._line_ydata_by_label(fig)
+                np.testing.assert_allclose(lines["Strategy"], expected)
+            finally:
+                plt.close(fig)
+
+    def test_daily_returns_wrapper_resample_uses_last(self):
+        # Multiple observations per day should take end-of-day cumsum, not sum them.
+        idx = pd.to_datetime(
+            [
+                "2024-01-02 10:00",
+                "2024-01-02 15:00",
+                "2024-01-03 10:00",
+                "2024-01-03 15:00",
+            ]
+        )
+        returns = pd.Series([0.01, 0.02, 0.03, 0.04], index=idx, name="Strategy")
+
+        fig = plots.daily_returns(returns, None, prepare_returns=False, show=False)
+        try:
+            lines = self._line_ydata_by_label(fig)
+            np.testing.assert_allclose(lines["Strategy"], [0.03, 0.10])
+        finally:
+            plt.close(fig)
