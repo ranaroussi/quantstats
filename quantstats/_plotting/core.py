@@ -459,15 +459,9 @@ def plot_timeseries(
 
     # Apply resampling if specified
     if resample:
-        from .._compat import safe_resample
-
-        returns = safe_resample(
-            returns, resample, "last" if compound is True else "sum"
-        )
+        returns = safe_resample(returns, resample, "last")
         if isinstance(benchmark, _pd.Series):
-            benchmark = safe_resample(
-                benchmark, resample, "last" if compound is True else "sum"
-            )
+            benchmark = safe_resample(benchmark, resample, "last")
     # ---------------
 
     # Create figure and axis
