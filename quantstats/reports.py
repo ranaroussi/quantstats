@@ -1291,7 +1291,7 @@ def metrics(
 
     # Prepare returns data if requested
     if prepare_returns:
-        df = _get_utils()._prepare_returns(returns)
+        returns = _get_utils()._prepare_returns(returns)
 
     # Create main DataFrame for calculations
     if isinstance(returns, _pd.Series):
