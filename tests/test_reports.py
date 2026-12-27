@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from quantstats import reports
+from quantstats import reports, utils
 
 
 @pytest.fixture
@@ -173,6 +173,103 @@ class TestMetrics:
         result_with_rf = reports.metrics(sample_returns, rf=0.02, display=False)
         # Results should be different
         assert not result_no_rf.equals(result_with_rf)
+
+    def test_metrics_prepare_returns_converts_price_series(self):
+        """Passing prices with prepare_returns=True preserves prepared returns."""
+        dates = pd.date_range("2023-01-01", periods=20, freq="B")
+        prices = pd.Series(np.linspace(100.0, 120.0, 20), index=dates, name="Price")
+        prices_orig = prices.copy()
+
+        result = reports.metrics(
+            prices, prepare_returns=True, display=False, mode="full"
+        )
+        expected = reports.metrics(
+            utils._prepare_returns(prices),
+            prepare_returns=False,
+            match_dates=False,
+            display=False,
+            mode="full",
+        )
+
+        pd.testing.assert_frame_equal(result, expected)
+        assert float(result.loc["Cumulative Return", "Strategy"]) == pytest.approx(
+            0.20, abs=1e-2
+        )
+        pd.testing.assert_series_equal(prices, prices_orig)
+
+    def test_metrics_prepare_returns_converts_price_dataframe(self):
+        """Multi-column price DataFrames are prepared without mutating caller input."""
+        dates = pd.date_range("2023-01-01", periods=20, freq="B")
+        prices_df = pd.DataFrame(
+            {
+                "Up": np.linspace(100.0, 120.0, 20),
+                "Down": np.linspace(100.0, 90.0, 20),
+            },
+            index=dates,
+        )
+        prices_orig = prices_df.copy()
+
+        result = reports.metrics(prices_df, prepare_returns=True, display=False)
+        expected = reports.metrics(
+            utils._prepare_returns(prices_df),
+            prepare_returns=False,
+            match_dates=False,
+            display=False,
+        )
+
+        pd.testing.assert_frame_equal(result, expected)
+        assert float(result.loc["Cumulative Return", "Up"]) == pytest.approx(
+            0.20, abs=1e-2
+        )
+        assert float(result.loc["Cumulative Return", "Down"]) == pytest.approx(
+            -0.10, abs=1e-2
+        )
+        pd.testing.assert_frame_equal(prices_df, prices_orig)
+
+    def test_metrics_prepare_returns_with_benchmark(self):
+        """Prepared strategy returns are preserved when benchmark alignment runs."""
+        dates = pd.date_range("2023-01-01", periods=20, freq="B")
+        prices = pd.Series(np.linspace(100.0, 120.0, 20), index=dates, name="Strategy")
+        bench = pd.Series(np.linspace(100.0, 110.0, 20), index=dates, name="Benchmark")
+
+        result = reports.metrics(
+            prices, benchmark=bench, prepare_returns=True, display=False
+        )
+
+        assert float(result.loc["Cumulative Return", "Strategy"]) == pytest.approx(
+            0.20, abs=1e-2
+        )
+        assert float(result.loc["Cumulative Return", "Benchmark"]) == pytest.approx(
+            0.10, abs=1e-2
+        )
+
+    def test_metrics_prepare_returns_sanitizes_inf(self):
+        """Infinite values in returns are cleaned when prepare_returns=True."""
+        dates = pd.date_range("2023-01-01", periods=5, freq="B")
+        raw = pd.Series([0.01, np.inf, -0.01, 0.02, 0.01], index=dates, name="Strategy")
+
+        result = reports.metrics(raw, prepare_returns=True, display=False)
+        expected = reports.metrics(
+            utils._prepare_returns(raw),
+            prepare_returns=False,
+            match_dates=False,
+            display=False,
+        )
+
+        pd.testing.assert_frame_equal(result, expected)
+        assert np.isfinite(float(result.loc["Cumulative Return", "Strategy"]))
+
+    def test_metrics_prepare_returns_false_uses_raw_returns(self):
+        """prepare_returns=False treats values > 1 as raw returns, not prices."""
+        dates = pd.date_range("2023-01-01", periods=3, freq="B")
+        raw = pd.Series([0.5, 1.5, 0.2], index=dates, name="Strategy")
+
+        result = reports.metrics(raw, prepare_returns=False, display=False)
+
+        # (1 + 0.5) * (1 + 1.5) * (1 + 0.2) - 1 = 3.5
+        assert float(result.loc["Cumulative Return", "Strategy"]) == pytest.approx(
+            3.5, abs=1e-2
+        )
 
 
 class TestMatchDates:
