@@ -5,6 +5,7 @@ Tests for quantstats.plots module
 import os
 import tempfile
 
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import pytest
@@ -155,3 +156,131 @@ class TestPlotOptions:
         """Test plot without subtitle."""
         fig = plots.returns(sample_returns, subtitle=False, show=False)
         assert fig is not None
+
+
+class TestDailyActiveReturns:
+    """Regression tests for active returns in plots.daily_returns."""
+
+    def test_active_returns_with_prepare_returns_false(self):
+        dates = pd.date_range("2020-01-01", periods=10, freq="D")
+        returns = pd.Series([0.02] * 10, index=dates, name="Strategy")
+        benchmark = pd.Series([0.01] * 10, index=dates, name="Benchmark")
+        expected = (returns - benchmark).cumsum().to_numpy()
+
+        fig_unprepared = plots.daily_returns(
+            returns,
+            benchmark=benchmark,
+            active=True,
+            prepare_returns=False,
+            show=False,
+        )
+        fig_prepared = plots.daily_returns(
+            returns,
+            benchmark=benchmark,
+            active=True,
+            prepare_returns=True,
+            show=False,
+        )
+        try:
+            assert fig_unprepared is not None
+            assert fig_prepared is not None
+            assert (
+                fig_unprepared._suptitle.get_text()
+                == "Daily Active Returns (Cumulative Sum)"
+            )
+            np.testing.assert_allclose(
+                fig_unprepared.axes[0].lines[0].get_ydata(), expected
+            )
+            np.testing.assert_allclose(
+                fig_prepared.axes[0].lines[0].get_ydata(), expected
+            )
+        finally:
+            plt.close(fig_unprepared)
+            plt.close(fig_prepared)
+
+    @pytest.mark.parametrize("prepare_returns", [True, False])
+    def test_active_returns_dataframe_with_series_benchmark(self, prepare_returns):
+        dates = pd.date_range("2020-01-01", periods=10, freq="D")
+        returns = pd.DataFrame(
+            {"Alpha": [0.02] * 10, "Beta": [0.03] * 10},
+            index=dates,
+        )
+        benchmark = pd.Series([0.01] * 10, index=dates, name="Benchmark")
+
+        fig = plots.daily_returns(
+            returns,
+            benchmark=benchmark,
+            active=True,
+            prepare_returns=prepare_returns,
+            show=False,
+        )
+        try:
+            assert fig is not None
+            lines_by_label = {
+                line.get_label(): line.get_ydata() for line in fig.axes[0].lines
+            }
+            assert "Alpha" in lines_by_label
+            assert "Beta" in lines_by_label
+            np.testing.assert_allclose(
+                lines_by_label["Alpha"],
+                (returns["Alpha"] - benchmark).cumsum().to_numpy(),
+            )
+            np.testing.assert_allclose(
+                lines_by_label["Beta"],
+                (returns["Beta"] - benchmark).cumsum().to_numpy(),
+            )
+        finally:
+            plt.close(fig)
+
+    @pytest.mark.parametrize("prepare_returns", [True, False])
+    def test_active_returns_dataframe_benchmark(self, prepare_returns):
+        dates = pd.date_range("2020-01-01", periods=10, freq="D")
+        returns = pd.DataFrame(
+            {"Alpha": [0.02] * 10, "Beta": [0.03] * 10},
+            index=dates,
+        )
+        benchmark = pd.DataFrame({"Bench": [0.01] * 10}, index=dates)
+
+        fig = plots.daily_returns(
+            returns,
+            benchmark=benchmark,
+            active=True,
+            prepare_returns=prepare_returns,
+            show=False,
+        )
+        try:
+            assert fig is not None
+            lines_by_label = {
+                line.get_label(): line.get_ydata() for line in fig.axes[0].lines
+            }
+            np.testing.assert_allclose(
+                lines_by_label["Alpha"],
+                (returns["Alpha"] - benchmark["Bench"]).cumsum().to_numpy(),
+            )
+            np.testing.assert_allclose(
+                lines_by_label["Beta"],
+                (returns["Beta"] - benchmark["Bench"]).cumsum().to_numpy(),
+            )
+        finally:
+            plt.close(fig)
+
+    def test_active_without_benchmark_falls_back_to_daily_returns(self):
+        dates = pd.date_range("2020-01-01", periods=10, freq="D")
+        returns = pd.Series([0.02] * 10, index=dates, name="Strategy")
+
+        fig = plots.daily_returns(
+            returns,
+            benchmark=None,
+            active=True,
+            prepare_returns=False,
+            show=False,
+        )
+        try:
+            assert fig is not None
+            assert fig._suptitle.get_text() == "Daily Returns (Cumulative Sum)"
+            np.testing.assert_allclose(
+                fig.axes[0].lines[0].get_ydata(),
+                returns.cumsum().to_numpy(),
+            )
+        finally:
+            plt.close(fig)

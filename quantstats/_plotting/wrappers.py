@@ -837,13 +837,25 @@ def daily_returns(
     # Prepare returns data if requested
     if prepare_returns:
         returns = _get_utils()._prepare_returns(returns)
-        # Calculate active returns if requested
-        if active and benchmark is not None:
-            benchmark = _get_utils()._prepare_returns(benchmark)
+
+    # Calculate active returns if requested
+    if active and benchmark is not None:
+        if prepare_returns or isinstance(benchmark, str):
+            benchmark = _get_utils()._prepare_benchmark(
+                benchmark, returns.index, prepare_returns=prepare_returns
+            )
+        elif isinstance(benchmark, _pd.DataFrame):
+            benchmark = benchmark[benchmark.columns[0]]
+
+        if isinstance(returns, _pd.DataFrame):
+            returns = returns.sub(benchmark, axis=0)
+        else:
             returns = returns - benchmark
 
     # Set plot title based on active returns setting
-    plot_title = "Daily Active Returns" if active else "Daily Returns"
+    plot_title = (
+        "Daily Active Returns" if active and benchmark is not None else "Daily Returns"
+    )
     plot_title += " (Cumulative Sum)"
 
     # Use core plotting function for daily time series
