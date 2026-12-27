@@ -1563,7 +1563,9 @@ def metrics(
         metrics["Kelly Criterion %"] = (
             _get_stats().kelly_criterion(df, prepare_returns=False) * pct
         )
-        metrics["Risk of Ruin %"] = _get_stats().risk_of_ruin(df, prepare_returns=False)
+        metrics["Risk of Ruin %"] = (
+            _get_stats().risk_of_ruin(df, prepare_returns=False) * pct
+        )
 
         # Value at Risk metrics
         metrics["Daily Value-at-Risk %"] = -abs(
