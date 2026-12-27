@@ -2506,7 +2506,7 @@ def outlier_win_ratio(returns, quantile=0.99, prepare_returns=True):
         returns = _utils._prepare_returns(returns)
 
     # Calculate ratio of high quantile to mean positive return
-    positive_mean = returns[returns >= 0].mean()
+    positive_mean = returns[returns > 0].mean()
     quantile_val = returns.quantile(quantile)  # Series for DataFrame, scalar for Series
 
     # Handle both Series (DataFrame input) and scalar (Series input) cases

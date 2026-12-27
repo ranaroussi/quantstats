@@ -271,3 +271,16 @@ class TestEdgeCases:
         result = stats.sharpe(df)
         assert isinstance(result, pd.Series)
         assert len(result) == 2
+
+
+def test_outlier_win_ratio_excludes_flat_returns_from_mean_win():
+    returns = pd.Series([0.02, 0.0, 0.04, 0.0, -0.01, np.nan])
+    # At the maximum quantile, the numerator is 4%, and only the two wins
+    # should determine the denominator (3%).
+    assert stats.outlier_win_ratio(
+        returns, quantile=1, prepare_returns=False
+    ) == pytest.approx(4 / 3)
+    frame = pd.DataFrame({"strategy": returns, "no_wins": [0, -0.02, 0, 0, 0, 0]})
+    result = stats.outlier_win_ratio(frame, quantile=1, prepare_returns=False)
+    assert result["strategy"] == pytest.approx(4 / 3)
+    assert np.isnan(result["no_wins"])
