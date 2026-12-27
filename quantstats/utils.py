@@ -665,12 +665,13 @@ def _rf_is_nonzero(rf):
     """
     Whether `rf` asks for an excess-return adjustment.
 
-    A plain `rf > 0` raises "truth value of a Series is ambiguous" once rf is
-    a time-varying rate, so array-likes are reduced to a single bool first.
+    Array-likes are reduced to a single bool so time-varying rates do not raise
+    "truth value of a Series is ambiguous", and non-zero negative rates are
+    treated the same as positive ones.
     """
     if isinstance(rf, (_pd.Series, _pd.DataFrame)):
         return bool((rf.fillna(0) != 0).to_numpy().any())
-    return rf > 0
+    return bool(_pd.notna(rf) and rf != 0)
 
 
 def _prepare_returns(data, rf=0.0, nperiods=None, apply_rf=True):
