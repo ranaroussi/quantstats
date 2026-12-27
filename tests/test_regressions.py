@@ -930,3 +930,58 @@ class TestConditionalValueAtRisk:
 
         assert list(result.index) == ["a", "b"]
         assert result["b"] == pytest.approx(result["a"] * 2, rel=1e-9)
+
+
+class TestCagrPreparedYears:
+    """
+    cagr() computed `years` from raw `returns.count()` instead of the
+    prepared return count, so price inputs (where pct_change() produces an
+    initial NaN) and cleaned inf values were annualized over too many periods.
+    """
+
+    def test_price_series_uses_prepared_return_count(self):
+        prices = pd.Series([100.0, 110.0])
+
+        assert stats.cagr(prices, periods=1) == pytest.approx(0.10)
+        assert stats.cagr(prices, compounded=False, periods=1) == pytest.approx(0.10)
+
+        multi = pd.Series([100.0, 110.0, 121.0])
+        assert stats.cagr(multi, periods=1) == pytest.approx(0.10)
+
+    def test_price_series_matches_equivalent_returns(self):
+        idx = pd.bdate_range("2020-01-01", periods=4)
+        prices = pd.Series([100.0, 105.0, 115.5, 110.0], index=idx)
+        rets = prices.pct_change().dropna()
+
+        assert stats.cagr(prices, periods=252) == pytest.approx(
+            stats.cagr(rets, periods=252)
+        )
+
+    def test_inf_values_excluded_from_period_count(self):
+        returns = pd.Series([-0.10, 0.10, np.inf])
+        clean = pd.Series([-0.10, 0.10])
+
+        assert stats.cagr(returns, periods=2) == pytest.approx(
+            stats.cagr(clean, periods=2)
+        )
+
+    def test_dataframe_mixed_price_and_return_columns(self):
+        frame = pd.DataFrame({"price": [100.0, 110.0], "ret": [0.10, 0.10]})
+
+        result = stats.cagr(frame, periods=1)
+
+        assert list(result.index) == ["price", "ret"]
+        assert result["price"] == pytest.approx(0.10)
+        assert result["ret"] == pytest.approx(0.10)
+
+    def test_zero_prepared_observations_returns_nan_without_warning(self):
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", RuntimeWarning)
+            assert np.isnan(stats.cagr(pd.Series([100.0]), periods=1))
+            assert np.isnan(stats.cagr(pd.Series([np.inf, -np.inf]), periods=1))
+
+            frame = pd.DataFrame({"single_price": [100.0, np.nan], "ret": [0.10, 0.10]})
+            result = stats.cagr(frame, periods=1)
+
+        assert np.isnan(result["single_price"])
+        assert result["ret"] == pytest.approx(0.10)
