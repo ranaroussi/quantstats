@@ -1490,27 +1490,20 @@ def plot_distribution(
         colors = ["#f9f9f9", "#dddddd", "#bbbbbb", "#999999", "#808080"]
     # colors, ls, alpha = _get_colors(grayscale)
 
-    # Create portfolio data structure
+    # Extract daily returns series without reindexing resampled periods onto it
     port = _pd.DataFrame(returns.fillna(0))
     port.columns = ["Daily"]
+    daily = port["Daily"]
 
-    # Calculate returns for different time periods
-    if compounded:
-        port["Weekly"] = safe_resample(port["Daily"], "W-MON", _get_stats().comp)
-        port["Monthly"] = safe_resample(port["Daily"], "ME", _get_stats().comp)
-        port["Quarterly"] = safe_resample(port["Daily"], "QE", _get_stats().comp)
-        port["Yearly"] = safe_resample(port["Daily"], "YE", _get_stats().comp)
-    else:
-        port["Weekly"] = safe_resample(port["Daily"], "W-MON", "sum")
-        port["Monthly"] = safe_resample(port["Daily"], "ME", "sum")
-        port["Quarterly"] = safe_resample(port["Daily"], "QE", "sum")
-        port["Yearly"] = safe_resample(port["Daily"], "YE", "sum")
-
-    # Forward fill missing values
-    port["Weekly"] = port["Weekly"].ffill()
-    port["Monthly"] = port["Monthly"].ffill()
-    port["Quarterly"] = port["Quarterly"].ffill()
-    port["Yearly"] = port["Yearly"].ffill()
+    # Calculate independent return series for each time period
+    agg = _get_stats().comp if compounded else "sum"
+    period_returns = {
+        "Daily": daily.to_numpy(dtype=float),
+        "Weekly": safe_resample(daily, "W-MON", agg).dropna().to_numpy(dtype=float),
+        "Monthly": safe_resample(daily, "ME", agg).dropna().to_numpy(dtype=float),
+        "Quarterly": safe_resample(daily, "QE", agg).dropna().to_numpy(dtype=float),
+        "Yearly": safe_resample(daily, "YE", agg).dropna().to_numpy(dtype=float),
+    }
 
     # Create figure and axis
     fig, ax = _plt.subplots(figsize=figsize)
@@ -1546,7 +1539,7 @@ def plot_distribution(
 
     # Create box plot with custom color palette
     _sns.boxplot(
-        data=port,
+        data=period_returns,
         ax=ax,
         palette={
             "Daily": colors[0],
