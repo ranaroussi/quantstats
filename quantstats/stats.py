@@ -1988,11 +1988,12 @@ def risk_of_ruin(returns, prepare_returns=True):
     if prepare_returns:
         returns = _utils._prepare_returns(returns)
 
-    # Calculate win rate
-    wins = win_rate(returns)
+    # Use the same observed, non-zero periods for the win rate and trial count.
+    wins = win_rate(returns, prepare_returns=False)
+    trials = (returns.notna() & returns.ne(0)).sum()
 
     # Calculate risk of ruin using gambler's ruin formula
-    return ((1 - wins) / (1 + wins)) ** returns.count()
+    return ((1 - wins) / (1 + wins)) ** trials
 
 
 def ror(returns):
