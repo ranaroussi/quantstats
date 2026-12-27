@@ -5,11 +5,16 @@ Tests for quantstats.plots module
 import os
 import tempfile
 
+import matplotlib
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import pytest
 
-from quantstats import plots
+from quantstats import plots, stats
+from quantstats._compat import safe_resample
+
+matplotlib.use("Agg")
 
 
 @pytest.fixture
@@ -155,3 +160,92 @@ class TestPlotOptions:
         """Test plot without subtitle."""
         fig = plots.returns(sample_returns, subtitle=False, show=False)
         assert fig is not None
+
+
+class TestPlotDistribution:
+    """Regression tests for plots.distribution period resampling and quantiles."""
+
+    @staticmethod
+    def _business_day_returns(tz=None):
+        """Business-day returns spanning 2021-2024 (2022-12-31 Sat, 2023-12-31 Sun)."""
+        dates = pd.bdate_range("2021-01-01", "2024-12-31", tz=tz)
+        values = np.where(
+            dates.year == 2021,
+            0.001,
+            np.where(
+                dates.year == 2022,
+                -0.002,
+                np.where(dates.year == 2023, 0.003, -0.0005),
+            ),
+        )
+        return pd.Series(values, index=dates, name="Strategy")
+
+    @staticmethod
+    def _assert_box_quantiles(fig, expected_series):
+        ax = fig.axes[0]
+        labels = [tick.get_text() for tick in ax.get_xticklabels()]
+        assert labels == list(expected_series.keys())
+        assert ax.get_xlabel() == ""
+        assert len(ax.patches) == len(expected_series)
+
+        for idx, values in enumerate(expected_series.values()):
+            q1_exp, med_exp, q3_exp = np.percentile(values.dropna(), [25, 50, 75])
+            box_ys = ax.patches[idx].get_path().vertices[:, 1]
+            median_y = ax.lines[6 * idx + 4].get_ydata()[0]
+            assert box_ys.min() == pytest.approx(q1_exp, abs=1e-9)
+            assert median_y == pytest.approx(med_exp, abs=1e-9)
+            assert box_ys.max() == pytest.approx(q3_exp, abs=1e-9)
+
+    def test_distribution_preserves_weekend_period_ends_without_ffill(self):
+        """Resampled periods ending on weekends must not drop or be weighted by ffill."""
+        returns = self._business_day_returns()
+        expected = {
+            "Daily": returns,
+            "Weekly": safe_resample(returns, "W-MON", stats.comp),
+            "Monthly": safe_resample(returns, "ME", stats.comp),
+            "Quarterly": safe_resample(returns, "QE", stats.comp),
+            "Yearly": safe_resample(returns, "YE", stats.comp),
+        }
+
+        fig = plots.distribution(returns, compounded=True, show=False)
+        try:
+            self._assert_box_quantiles(fig, expected)
+            # Yearly spans four distinct years (including weekend ends 2022-12-31 & 2023-12-31)
+            yearly_ys = fig.axes[0].patches[4].get_path().vertices[:, 1]
+            assert yearly_ys.min() < yearly_ys.max()
+        finally:
+            plt.close(fig)
+
+    def test_distribution_uncompounded_matches_resampled_quantiles(self):
+        """Uncompounded mode must plot unweighted period-sum quantiles."""
+        returns = self._business_day_returns()
+        expected = {
+            "Daily": returns,
+            "Weekly": safe_resample(returns, "W-MON", "sum"),
+            "Monthly": safe_resample(returns, "ME", "sum"),
+            "Quarterly": safe_resample(returns, "QE", "sum"),
+            "Yearly": safe_resample(returns, "YE", "sum"),
+        }
+
+        fig = plots.distribution(returns, compounded=False, show=False)
+        try:
+            self._assert_box_quantiles(fig, expected)
+        finally:
+            plt.close(fig)
+
+    def test_distribution_timezone_aware_index(self):
+        """Timezone-aware returns should plot without tz-naive/tz-aware alignment errors."""
+        returns = self._business_day_returns(tz="US/Eastern")
+        expected = {
+            "Daily": returns,
+            "Weekly": safe_resample(returns, "W-MON", stats.comp),
+            "Monthly": safe_resample(returns, "ME", stats.comp),
+            "Quarterly": safe_resample(returns, "QE", stats.comp),
+            "Yearly": safe_resample(returns, "YE", stats.comp),
+        }
+
+        fig = plots.distribution(returns, compounded=True, show=False)
+        try:
+            self._assert_box_quantiles(fig, expected)
+        finally:
+            plt.close(fig)
