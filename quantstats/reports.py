@@ -1754,22 +1754,16 @@ def metrics(
                 )
                 metrics["Beta"] = [str(round(greeks["beta"], 2)), "-"]
                 metrics["Alpha"] = [str(round(greeks["alpha"], 2)), "-"]
-                metrics["Correlation"] = [
-                    str(round(df["benchmark"].corr(df["returns"]) * pct, 2)) + "%",
-                    "-",
+                metrics["Correlation %"] = [
+                    df["benchmark"].corr(df["returns"]) * pct,
+                    _np.nan,
                 ]
-                metrics["Treynor Ratio"] = [
-                    str(
-                        round(
-                            _get_stats().treynor_ratio(
-                                df["returns"], df["benchmark"], win_year, rf
-                            )
-                            * pct,
-                            2,
-                        )
+                metrics["Treynor Ratio %"] = [
+                    _get_stats().treynor_ratio(
+                        df["returns"], df["benchmark"], win_year, rf
                     )
-                    + "%",
-                    "-",
+                    * pct,
+                    _np.nan,
                 ]
             elif isinstance(returns, _pd.DataFrame):
                 # Calculate Greek letters for multiple strategies
@@ -1784,28 +1778,17 @@ def metrics(
                 ]
                 metrics["Beta"] = [str(round(g["beta"], 2)) for g in greeks] + ["-"]
                 metrics["Alpha"] = [str(round(g["alpha"], 2)) for g in greeks] + ["-"]
-                metrics["Correlation"] = (
-                    [
-                        str(round(df["benchmark"].corr(df[strategy_col]) * pct, 2))
-                        + "%"
-                        for strategy_col in df_strategy_columns
-                    ]
-                ) + ["-"]
-                metrics["Treynor Ratio"] = (
-                    [
-                        str(
-                            round(
-                                _get_stats().treynor_ratio(
-                                    df[strategy_col], df["benchmark"], win_year, rf
-                                )
-                                * pct,
-                                2,
-                            )
-                        )
-                        + "%"
-                        for strategy_col in df_strategy_columns
-                    ]
-                ) + ["-"]
+                metrics["Correlation %"] = [
+                    df["benchmark"].corr(df[strategy_col]) * pct
+                    for strategy_col in df_strategy_columns
+                ] + [_np.nan]
+                metrics["Treynor Ratio %"] = [
+                    _get_stats().treynor_ratio(
+                        df[strategy_col], df["benchmark"], win_year, rf
+                    )
+                    * pct
+                    for strategy_col in df_strategy_columns
+                ] + [_np.nan]
 
     # Format metrics for display
     # prepare for display
