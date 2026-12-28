@@ -5,6 +5,8 @@ Tests for quantstats.plots module
 import os
 import tempfile
 
+import matplotlib
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import pytest
@@ -155,3 +157,52 @@ class TestPlotOptions:
         """Test plot without subtitle."""
         fig = plots.returns(sample_returns, subtitle=False, show=False)
         assert fig is not None
+
+
+class TestYearlyReturnsBenchmarkCompounded:
+    """Regression tests for yearly_returns benchmark compounding behavior."""
+
+    @pytest.mark.parametrize("compounded", [True, False])
+    def test_identical_strategy_and_benchmark_match_bar_heights(self, compounded):
+        """Identical strategy and benchmark series should have matching bar heights."""
+        matplotlib.use("Agg")
+        dates = pd.date_range("2020-01-01", "2022-12-31", freq="B")
+        values = np.full(len(dates), 0.005)
+        returns = pd.Series(values, index=dates, name="Strategy")
+        benchmark = pd.Series(values, index=dates, name="Benchmark")
+
+        fig = plots.yearly_returns(
+            returns,
+            benchmark=benchmark,
+            compounded=compounded,
+            show=False,
+        )
+        assert fig is not None
+        try:
+            ax = fig.axes[0]
+            assert len(ax.containers) == 2
+
+            heights_by_label = {
+                container.get_label(): [patch.get_height() for patch in container]
+                for container in ax.containers
+            }
+            assert set(heights_by_label.keys()) == {"Benchmark", "Strategy"}
+
+            benchmark_heights = heights_by_label["Benchmark"]
+            strategy_heights = heights_by_label["Strategy"]
+            assert len(strategy_heights) == 3
+            np.testing.assert_allclose(benchmark_heights, strategy_heights)
+
+            if compounded:
+                expected = (
+                    returns.groupby(returns.index.year)
+                    .apply(lambda s: (1 + s).prod() - 1)
+                    .to_list()
+                )
+            else:
+                expected = returns.groupby(returns.index.year).sum().to_list()
+
+            np.testing.assert_allclose(benchmark_heights, expected)
+            np.testing.assert_allclose(strategy_heights, expected)
+        finally:
+            plt.close(fig)
