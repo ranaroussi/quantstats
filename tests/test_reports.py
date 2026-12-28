@@ -4,12 +4,13 @@ Tests for quantstats.reports module
 
 import os
 import tempfile
+from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
 import pytest
 
-from quantstats import reports
+from quantstats import reports, stats
 
 
 @pytest.fixture
@@ -254,3 +255,96 @@ class TestEdgeCases:
             sample_returns, benchmark=benchmark_no_name, display=False
         )
         assert isinstance(result, pd.DataFrame)
+
+    def test_metrics_dd_days_preserved_with_monotonic_benchmark(self):
+        """Monotonic benchmark (no drawdowns) must not wipe strategy DD days."""
+        dates = pd.date_range("2020-01-01", periods=30, freq="D")
+        strategy = pd.Series(
+            [0.01] * 5 + [-0.05, -0.04, 0.01, 0.01, 0.01] + [0.01] * 20,
+            index=dates,
+            name="Strategy",
+        )
+        benchmark = pd.Series([0.01] * 30, index=dates, name="Benchmark")
+
+        result = reports.metrics(strategy, benchmark=benchmark, display=False)
+        assert result.loc["Longest DD Days", "Benchmark"] == "-"
+        assert result.loc["Avg. Drawdown Days", "Benchmark"] == "-"
+        assert result.loc["Longest DD Days", "Strategy"] == 11
+        assert result.loc["Avg. Drawdown Days", "Strategy"] == 11
+        assert isinstance(result.loc["Longest DD Days", "Strategy"], int)
+        assert isinstance(result.loc["Avg. Drawdown Days", "Strategy"], int)
+
+        internal = reports.metrics(
+            strategy, benchmark=benchmark, display=False, internal=True
+        )
+        assert internal.loc["Longest DD Days", "Benchmark"] == "-"
+        assert internal.loc["Avg. Drawdown Days", "Benchmark"] == "-"
+        assert internal.loc["Longest DD Days", "Strategy"] == "11"
+        assert internal.loc["Avg. Drawdown Days", "Strategy"] == "11"
+
+    def test_metrics_dd_days_preserved_with_monotonic_strategy(self):
+        """Monotonic strategy (no drawdowns) must not wipe benchmark DD days."""
+        dates = pd.date_range("2020-01-01", periods=30, freq="D")
+        strategy = pd.Series([0.01] * 30, index=dates, name="Strategy")
+        benchmark = pd.Series(
+            [0.01] * 5 + [-0.05, -0.04, 0.01, 0.01, 0.01] + [0.01] * 20,
+            index=dates,
+            name="Benchmark",
+        )
+
+        result = reports.metrics(strategy, benchmark=benchmark, display=False)
+        assert result.loc["Longest DD Days", "Benchmark"] == 11
+        assert result.loc["Avg. Drawdown Days", "Benchmark"] == 11
+        assert result.loc["Longest DD Days", "Strategy"] == "-"
+        assert result.loc["Avg. Drawdown Days", "Strategy"] == "-"
+
+    def test_metrics_dd_days_multi_strategy_partial_monotonic(self):
+        """Multi-strategy metrics preserve DD days per column independently."""
+        dates = pd.date_range("2020-01-01", periods=30, freq="D")
+        strat_dd = pd.Series(
+            [0.01] * 5 + [-0.05, -0.04, 0.01, 0.01, 0.01] + [0.01] * 20,
+            index=dates,
+        )
+        mono = pd.Series([0.01] * 30, index=dates)
+        df = pd.DataFrame({"StratDD": strat_dd, "StratMono": mono})
+
+        result = reports.metrics(df, benchmark=mono, display=False)
+        assert result.loc["Longest DD Days", "Benchmark"] == "-"
+        assert result.loc["Avg. Drawdown Days", "Benchmark"] == "-"
+        assert result.loc["Longest DD Days", "StratDD"] == 11
+        assert result.loc["Avg. Drawdown Days", "StratDD"] == 11
+        assert result.loc["Longest DD Days", "StratMono"] == "-"
+        assert result.loc["Avg. Drawdown Days", "StratMono"] == "-"
+
+    def test_metrics_dd_days_all_monotonic_returns_dash(self):
+        """When no column has drawdowns, DD day metrics fall back to '-'."""
+        dates = pd.date_range("2020-01-01", periods=30, freq="D")
+        mono = pd.Series([0.01] * 30, index=dates, name="Mono")
+
+        result = reports.metrics(mono, benchmark=mono, display=False)
+        assert result.loc["Longest DD Days", "Benchmark"] == "-"
+        assert result.loc["Avg. Drawdown Days", "Benchmark"] == "-"
+        assert result.loc["Longest DD Days", "Strategy"] == "-"
+        assert result.loc["Avg. Drawdown Days", "Strategy"] == "-"
+
+    def test_calc_dd_checks_multiindex_before_benchmark_lookup(self):
+        """_calc_dd must use isinstance(..., MultiIndex) before indexing benchmark."""
+        dates = pd.date_range("2020-01-01", periods=30, freq="D")
+        strat = pd.Series(
+            [0.01] * 5 + [-0.05, -0.04, 0.01, 0.01, 0.01] + [0.01] * 20,
+            index=dates,
+        )
+        df = pd.DataFrame({"returns": strat, "benchmark": strat})
+
+        # MultiIndex dd_info includes benchmark statistics as expected
+        multi_result = reports._calc_dd(df, display=False)
+        assert "benchmark" in multi_result.columns
+        assert "returns" in multi_result.columns
+
+        # Flat (non-MultiIndex) dd_info must skip benchmark indexing cleanly
+        flat_dd_info = stats.drawdown_details(stats.to_drawdown_series(strat))
+        assert not isinstance(flat_dd_info.columns, pd.MultiIndex)
+        with patch.object(stats, "drawdown_details", return_value=flat_dd_info):
+            flat_result = reports._calc_dd(df, display=False)
+        assert "returns" in flat_result.columns
+        assert "benchmark" not in flat_result.columns
