@@ -1107,8 +1107,11 @@ def histogram(
     # Prepare returns data if requested
     if prepare_returns:
         returns = _get_utils()._prepare_returns(returns)
-        if benchmark is not None:
-            benchmark = _get_utils()._prepare_returns(benchmark)
+
+    if benchmark is not None:
+        benchmark = _get_utils()._prepare_benchmark(
+            benchmark, returns.index, prepare_returns=prepare_returns
+        )
 
     # Determine title based on resampling frequency
     if resample == "W":
