@@ -1124,9 +1124,10 @@ def basic(
     strategy_title = kwargs.get("strategy_title", "Strategy")
     active = kwargs.get("active_returns", False)
 
-    # Handle multiple strategy columns
+    # Handle strategy columns. A plain string is not a valid column index, so
+    # fall back to the frame's own column names for any DataFrame input.
     if isinstance(returns, _pd.DataFrame):
-        if len(returns.columns) > 1 and isinstance(strategy_title, str):
+        if isinstance(strategy_title, str):
             strategy_title = list(returns.columns)
 
     # Display results based on environment (notebook vs console)
@@ -1996,11 +1997,11 @@ def plots(
     strategy_colname = kwargs.get("strategy_title", "Strategy")
     active = kwargs.get("active", False)
 
-    # Handle multiple strategy columns
+    # Handle strategy columns. A plain string is not a valid column index, so
+    # fall back to the frame's own column names for any DataFrame input.
     if isinstance(returns, _pd.DataFrame):
-        if len(returns.columns) > 1:
-            if isinstance(strategy_colname, str):
-                strategy_colname = list(returns.columns)
+        if isinstance(strategy_colname, str):
+            strategy_colname = list(returns.columns)
 
     # Get trading periods for rolling window calculations
     win_year, win_half_year = _get_trading_periods(periods_per_year)
@@ -2013,6 +2014,9 @@ def plots(
     if prepare_returns:
         returns = _get_utils()._prepare_returns(returns)
 
+    # Copy before assigning display labels so caller inputs are not mutated
+    returns = returns.copy()
+
     # Set names for display in plots
     if isinstance(returns, _pd.Series):
         returns.name = strategy_colname
@@ -2021,9 +2025,15 @@ def plots(
 
     # Generate basic plots (snapshot and heatmap)
     if mode.lower() != "full":
-        # Performance snapshot plot
+        # Performance snapshot plot (unwrap single-column DataFrame to a Series
+        # copy so snapshot() handles it without mutating returns)
+        snapshot_returns = (
+            returns.iloc[:, 0].copy()
+            if isinstance(returns, _pd.DataFrame) and len(returns.columns) == 1
+            else returns.copy()
+        )
         _get_plots().snapshot(
-            returns,
+            snapshot_returns,
             grayscale=grayscale,
             figsize=(figsize[0], figsize[0]),
             show=True,

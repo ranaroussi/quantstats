@@ -5,6 +5,8 @@ Tests for quantstats.reports module
 import os
 import tempfile
 
+import matplotlib
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import pytest
@@ -254,3 +256,66 @@ class TestEdgeCases:
             sample_returns, benchmark=benchmark_no_name, display=False
         )
         assert isinstance(result, pd.DataFrame)
+
+
+class TestSingleColumnDataFramePlotsAndBasic:
+    """Regression tests for 1-column DataFrames in reports.plots() and reports.basic()."""
+
+    @pytest.fixture(autouse=True)
+    def _headless_agg(self):
+        matplotlib.use("Agg")
+        yield
+        plt.close("all")
+
+    def test_plots_basic_single_column_dataframe(self, sample_returns):
+        """reports.plots() in basic mode handles a 1-column DataFrame."""
+        df = pd.DataFrame({"Alpha": sample_returns})
+
+        reports.plots(df, mode="basic")
+
+        assert list(df.columns) == ["Alpha"]
+
+    def test_plots_full_single_column_dataframe(self, sample_returns, sample_benchmark):
+        """reports.plots() in full mode handles a 1-column DataFrame."""
+        df = pd.DataFrame({"Alpha": sample_returns})
+
+        reports.plots(df, benchmark=sample_benchmark, mode="full")
+
+        assert list(df.columns) == ["Alpha"]
+
+    def test_plots_does_not_mutate_caller_inputs(self, sample_returns):
+        """reports.plots() copies inputs before assigning display labels."""
+        df = pd.DataFrame({"Alpha": sample_returns})
+        series = sample_returns.rename("OriginalName")
+
+        reports.plots(
+            df,
+            mode="basic",
+            prepare_returns=False,
+            match_dates=False,
+            strategy_title=["Custom"],
+        )
+        reports.plots(
+            series,
+            mode="basic",
+            prepare_returns=False,
+            match_dates=False,
+            strategy_title="Custom",
+        )
+
+        assert list(df.columns) == ["Alpha"]
+        assert series.name == "OriginalName"
+
+    def test_basic_single_column_dataframe(
+        self, sample_returns, sample_benchmark, capsys
+    ):
+        """reports.basic() handles a 1-column DataFrame with and without benchmark."""
+        df = pd.DataFrame({"Alpha": sample_returns})
+
+        reports.basic(df, display=True)
+        out = capsys.readouterr().out
+        assert "Alpha" in out
+        assert list(df.columns) == ["Alpha"]
+
+        reports.basic(df, benchmark=sample_benchmark, display=False)
+        assert list(df.columns) == ["Alpha"]
