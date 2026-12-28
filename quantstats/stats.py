@@ -1852,7 +1852,7 @@ def ulcer_index(returns):
     return _np.sqrt(_np.divide((dd**2).sum(), returns.shape[0] - 1))
 
 
-def ulcer_performance_index(returns, rf=0):
+def ulcer_performance_index(returns, rf=0, prepare_returns=True):
     """
     Calculate the Ulcer Performance Index (UPI).
 
@@ -1863,6 +1863,7 @@ def ulcer_performance_index(returns, rf=0):
     Args:
         returns (pd.Series): Return series to analyze
         rf (float): Risk-free rate (default: 0)
+        prepare_returns (bool): Whether to prepare returns first (default: True)
 
     Returns:
         float: Ulcer Performance Index
@@ -1872,6 +1873,9 @@ def ulcer_performance_index(returns, rf=0):
         >>> upi_value = ulcer_performance_index(returns)
         >>> print(f"Ulcer Performance Index: {upi_value:.4f}")
     """
+    if prepare_returns:
+        returns = _utils._prepare_returns(returns)
+
     # Calculate excess return divided by Ulcer Index
     ulcer = ulcer_index(returns)
 
@@ -1886,7 +1890,7 @@ def ulcer_performance_index(returns, rf=0):
         return (comp(returns) - rf) / ulcer
 
 
-def upi(returns, rf=0):
+def upi(returns, rf=0, prepare_returns=True):
     """
     Calculate the Ulcer Performance Index (UPI).
 
@@ -1896,14 +1900,15 @@ def upi(returns, rf=0):
     Args:
         returns (pd.Series): Return series to analyze
         rf (float): Risk-free rate (default: 0)
+        prepare_returns (bool): Whether to prepare returns first (default: True)
 
     Returns:
         float: Ulcer Performance Index
     """
-    return ulcer_performance_index(returns, rf)
+    return ulcer_performance_index(returns, rf, prepare_returns=prepare_returns)
 
 
-def serenity_index(returns, rf=0):
+def serenity_index(returns, rf=0, prepare_returns=True):
     """
     Calculate the Serenity Index.
 
@@ -1914,6 +1919,7 @@ def serenity_index(returns, rf=0):
     Args:
         returns (pd.Series): Return series to analyze
         rf (float): Risk-free rate (default: 0)
+        prepare_returns (bool): Whether to prepare returns first (default: True)
 
     Returns:
         float: Serenity Index
@@ -1927,6 +1933,9 @@ def serenity_index(returns, rf=0):
         Based on KeyQuant whitepaper:
         https://www.keyquant.com/Download/GetFile?Filename=%5CPublications%5CKeyQuant_WhitePaper_APT_Part1.pdf
     """
+    if prepare_returns:
+        returns = _utils._prepare_returns(returns)
+
     # Convert returns to drawdown series
     dd = to_drawdown_series(returns)
 
@@ -1936,7 +1945,7 @@ def serenity_index(returns, rf=0):
     # Handle both Series (DataFrame input) and scalar (Series input) cases
     if isinstance(std_returns, _pd.Series):
         # DataFrame input - element-wise operations
-        pitfall = -cvar(dd) / std_returns.replace(0, _np.nan)
+        pitfall = -cvar(dd, prepare_returns=False) / std_returns.replace(0, _np.nan)
         denominator = ulcer_index(returns) * pitfall
         return (returns.sum() - rf) / denominator.replace(0, _np.nan)
     else:
@@ -1944,7 +1953,7 @@ def serenity_index(returns, rf=0):
         if std_returns == 0:
             return _np.nan
 
-        cvar_val = cvar(dd)
+        cvar_val = cvar(dd, prepare_returns=False)
         ulcer_val = ulcer_index(returns)
 
         # Handle cases where these might return Series/array

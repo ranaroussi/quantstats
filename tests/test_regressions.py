@@ -930,3 +930,79 @@ class TestConditionalValueAtRisk:
 
         assert list(result.index) == ["a", "b"]
         assert result["b"] == pytest.approx(result["a"] * 2, rel=1e-9)
+
+
+class TestUpiAndSerenityPrepareReturns:
+    """
+    ulcer_performance_index and serenity_index did not call _prepare_returns(),
+    so passing a price series fed raw prices into comp(), std(), and sum(),
+    producing astronomical ratios instead of matching the corresponding returns.
+    """
+
+    @staticmethod
+    def _sample_prices():
+        idx = pd.date_range("2020-01-01", periods=5, freq="D")
+        return pd.Series([100.0, 110.0, 105.0, 120.0, 115.0], index=idx)
+
+    @pytest.mark.parametrize("rf", [0.0, 0.02])
+    def test_ulcer_performance_index_prepares_price_series(self, rf):
+        prices = self._sample_prices()
+        returns = prices.pct_change()
+
+        expected = stats.ulcer_performance_index(returns, rf=rf)
+        assert stats.ulcer_performance_index(prices, rf=rf) == pytest.approx(
+            expected, rel=1e-12
+        )
+        assert stats.upi(prices, rf=rf) == pytest.approx(expected, rel=1e-12)
+
+    @pytest.mark.parametrize("rf", [0.0, 0.02])
+    def test_serenity_index_prepares_price_series(self, rf):
+        prices = self._sample_prices()
+        returns = prices.pct_change()
+
+        expected = stats.serenity_index(returns, rf=rf)
+        assert stats.serenity_index(prices, rf=rf) == pytest.approx(expected, rel=1e-12)
+
+    def test_dataframe_prices_match_returns(self):
+        idx = pd.date_range("2020-01-01", periods=5, freq="D")
+        prices = pd.DataFrame(
+            {
+                "a": [100.0, 110.0, 105.0, 120.0, 115.0],
+                "b": [50.0, 48.0, 52.0, 49.0, 55.0],
+            },
+            index=idx,
+        )
+        returns = prices.pct_change()
+
+        pd.testing.assert_series_equal(
+            stats.ulcer_performance_index(prices),
+            stats.ulcer_performance_index(returns),
+        )
+        pd.testing.assert_series_equal(
+            stats.upi(prices),
+            stats.upi(returns),
+        )
+        pd.testing.assert_series_equal(
+            stats.serenity_index(prices),
+            stats.serenity_index(returns),
+        )
+
+    def test_prepare_returns_false_skips_preparation(self, monkeypatch):
+        returns = self._sample_prices().pct_change()
+        expected_upi = stats.ulcer_performance_index(returns)
+        expected_serenity = stats.serenity_index(returns)
+
+        def _fail(*args, **kwargs):
+            raise AssertionError("_prepare_returns should not be called")
+
+        monkeypatch.setattr(utils, "_prepare_returns", _fail)
+
+        assert stats.ulcer_performance_index(
+            returns, prepare_returns=False
+        ) == pytest.approx(expected_upi, rel=1e-12)
+        assert stats.upi(returns, prepare_returns=False) == pytest.approx(
+            expected_upi, rel=1e-12
+        )
+        assert stats.serenity_index(returns, prepare_returns=False) == pytest.approx(
+            expected_serenity, rel=1e-12
+        )
