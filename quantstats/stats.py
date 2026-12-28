@@ -3121,8 +3121,17 @@ def compare(
     ):
         benchmark_original = benchmark_original.tz_convert("UTC").tz_localize(None)
 
+    if (
+        prepare_returns
+        and benchmark_original is not None
+        and not isinstance(benchmark, str)
+    ):
+        benchmark_original = _utils._prepare_returns(benchmark_original)
+
     # Prepare benchmark to match returns index for other calculations
-    benchmark = _utils._prepare_benchmark(benchmark, returns.index)
+    benchmark = _utils._prepare_benchmark(
+        benchmark_original, returns.index, prepare_returns=False
+    )
 
     # Handle Series input
     if isinstance(returns, _pd.Series):
