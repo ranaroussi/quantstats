@@ -281,6 +281,12 @@ def _pandas_current_month(df):
         Filtered data for current month
     """
     n = _dt.datetime.now()
+    if isinstance(df.index, _pd.DatetimeIndex):
+        return df[
+            (df.index.year == n.year)
+            & (df.index.month == n.month)
+            & (df.index.day <= n.day)
+        ]
     # Create date range from first day of current month to now
     daterange = _pd.date_range(_dt.date(n.year, n.month, 1), n)
     return df[df.index.isin(daterange)]
