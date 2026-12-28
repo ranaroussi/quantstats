@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from quantstats import reports
+from quantstats import reports, stats
 
 
 @pytest.fixture
@@ -173,6 +173,55 @@ class TestMetrics:
         result_with_rf = reports.metrics(sample_returns, rf=0.02, display=False)
         # Results should be different
         assert not result_no_rf.equals(result_with_rf)
+
+    def test_metrics_series_r2_and_ir_not_broadcast_to_benchmark(
+        self, sample_returns, sample_benchmark
+    ):
+        """Single-strategy Series should show '-' for R^2 and IR in Benchmark column."""
+        series_result = reports.metrics(
+            sample_returns, benchmark=sample_benchmark, display=False, mode="full"
+        )
+        df_result = reports.metrics(
+            pd.DataFrame({"Strategy": sample_returns}),
+            benchmark=sample_benchmark,
+            display=False,
+            mode="full",
+        )
+
+        expected_r2 = round(
+            stats.r_squared(sample_returns, sample_benchmark, prepare_returns=False), 2
+        )
+        expected_ir = round(
+            stats.information_ratio(
+                sample_returns, sample_benchmark, prepare_returns=False
+            ),
+            2,
+        )
+
+        assert series_result.loc["R^2", "Benchmark"] == "-"
+        assert series_result.loc["Information Ratio", "Benchmark"] == "-"
+        assert series_result.loc["R^2", "Strategy"] == pytest.approx(expected_r2)
+        assert series_result.loc["Information Ratio", "Strategy"] == pytest.approx(
+            expected_ir
+        )
+        pd.testing.assert_frame_equal(
+            series_result.loc[["R^2", "Information Ratio"]],
+            df_result.loc[["R^2", "Information Ratio"]],
+        )
+
+    def test_metrics_r2_and_ir_identical_to_benchmark(self, sample_benchmark):
+        """Zero tracking error (int 0 IR) should not crash or leak into Benchmark."""
+        same_series = sample_benchmark.rename("Strategy")
+        same_df = pd.DataFrame({"Strategy": same_series})
+
+        for returns in (same_series, same_df):
+            result = reports.metrics(
+                returns, benchmark=sample_benchmark, display=False, mode="full"
+            )
+            assert result.loc["R^2", "Benchmark"] == "-"
+            assert result.loc["Information Ratio", "Benchmark"] == "-"
+            assert result.loc["R^2", "Strategy"] == pytest.approx(1.0)
+            assert result.loc["Information Ratio", "Strategy"] == 0
 
 
 class TestMatchDates:

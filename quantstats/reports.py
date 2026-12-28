@@ -1467,33 +1467,43 @@ def metrics(
 
             # Calculate benchmark-relative metrics
             if isinstance(returns, _pd.Series):
-                metrics["R^2"] = _get_stats().r_squared(
-                    df["returns"], df["benchmark"], prepare_returns=False
-                )
-                metrics["Information Ratio"] = _get_stats().information_ratio(
-                    df["returns"], df["benchmark"], prepare_returns=False
-                )
+                metrics["R^2"] = [
+                    round(
+                        _get_stats().r_squared(
+                            df["returns"], df["benchmark"], prepare_returns=False
+                        ),
+                        2,
+                    ),
+                    "-",
+                ]
+                metrics["Information Ratio"] = [
+                    round(
+                        _get_stats().information_ratio(
+                            df["returns"], df["benchmark"], prepare_returns=False
+                        ),
+                        2,
+                    ),
+                    "-",
+                ]
             elif isinstance(returns, _pd.DataFrame):
-                metrics["R^2"] = (
-                    [
-                        _get_stats()
-                        .r_squared(
+                metrics["R^2"] = [
+                    round(
+                        _get_stats().r_squared(
                             df[strategy_col], df["benchmark"], prepare_returns=False
-                        )
-                        .round(2)
-                        for strategy_col in df_strategy_columns
-                    ]
-                ) + ["-"]
-                metrics["Information Ratio"] = (
-                    [
-                        _get_stats()
-                        .information_ratio(
+                        ),
+                        2,
+                    )
+                    for strategy_col in df_strategy_columns
+                ] + ["-"]
+                metrics["Information Ratio"] = [
+                    round(
+                        _get_stats().information_ratio(
                             df[strategy_col], df["benchmark"], prepare_returns=False
-                        )
-                        .round(2)
-                        for strategy_col in df_strategy_columns
-                    ]
-                ) + ["-"]
+                        ),
+                        2,
+                    )
+                    for strategy_col in df_strategy_columns
+                ] + ["-"]
         else:
             # No benchmark case
             if isinstance(returns, _pd.Series):
