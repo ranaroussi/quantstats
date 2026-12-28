@@ -205,21 +205,57 @@ def plot_returns_bars(
     # ---------------
     # Prepare data and colors
     colors, _, _ = _get_colors(grayscale)
+    default_returns_label = (
+        returns_label
+        if returns_label is not None and returns_label != ""
+        else "Strategy"
+    )
     if isinstance(returns, _pd.Series):
-        df = _pd.DataFrame(index=returns.index, data={returns.name: returns})
+        returns_col = (
+            default_returns_label
+            if returns.name is None or returns.name == ""
+            else returns.name
+        )
+        if isinstance(benchmark, _pd.Series):
+            benchmark_col = (
+                "Benchmark"
+                if benchmark.name is None or benchmark.name == ""
+                else benchmark.name
+            )
+            if benchmark_col == returns_col:
+                benchmark_col = "Benchmark"
+                returns_col = default_returns_label
+                if benchmark_col == returns_col:
+                    returns_col = "Strategy"
+            df = _pd.DataFrame(
+                index=returns.index,
+                data={
+                    benchmark_col: benchmark[benchmark.index.isin(returns.index)],
+                    returns_col: returns,
+                },
+            )
+        else:
+            df = _pd.DataFrame(index=returns.index, data={returns_col: returns})
     elif isinstance(returns, _pd.DataFrame):
         df = _pd.DataFrame(
             index=returns.index, data={col: returns[col] for col in returns.columns}
         )
-
-    # Add benchmark data if provided
-    if isinstance(benchmark, _pd.Series):
-        df[benchmark.name] = benchmark[benchmark.index.isin(returns.index)]
-        if isinstance(returns, _pd.Series):
-            df = df[[benchmark.name, returns.name]]
-        elif isinstance(returns, _pd.DataFrame):
-            col_names = [benchmark.name, returns.columns]
-            df = df[list(_pd.core.common.flatten(col_names))]
+        if isinstance(benchmark, _pd.Series):
+            returns_cols = list(df.columns)
+            benchmark_col = (
+                "Benchmark"
+                if benchmark.name is None or benchmark.name == ""
+                else benchmark.name
+            )
+            if benchmark_col in df.columns:
+                benchmark_col = "Benchmark"
+                if benchmark_col in df.columns:
+                    suffix = 1
+                    while f"Benchmark ({suffix})" in df.columns:
+                        suffix += 1
+                    benchmark_col = f"Benchmark ({suffix})"
+            df[benchmark_col] = benchmark[benchmark.index.isin(returns.index)]
+            df = df[[benchmark_col, *returns_cols]]
 
     # Clean data and apply resampling
     df = df.dropna()

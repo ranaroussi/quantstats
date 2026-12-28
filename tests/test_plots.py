@@ -10,6 +10,7 @@ import pandas as pd
 import pytest
 
 from quantstats import plots
+from quantstats._plotting import core as plot_core
 
 
 @pytest.fixture
@@ -155,3 +156,148 @@ class TestPlotOptions:
         """Test plot without subtitle."""
         fig = plots.returns(sample_returns, subtitle=False, show=False)
         assert fig is not None
+
+
+class TestPlotReturnsBarsNameCollision:
+    """Regression tests for column name collisions in plot_returns_bars."""
+
+    @staticmethod
+    def _make_distinct_series(returns_name=None, benchmark_name=None):
+        dates = pd.date_range("2020-01-01", "2021-12-31", freq="D")
+        returns = pd.Series(0.001, index=dates, name=returns_name)
+        benchmark = pd.Series(-0.001, index=dates, name=benchmark_name)
+        return returns, benchmark
+
+    @staticmethod
+    def _extract_bar_series(fig):
+        ax = fig.axes[0]
+        legend = ax.get_legend()
+        labels = [text.get_text() for text in legend.get_texts()] if legend else []
+        heights = [
+            [float(patch.get_height()) for patch in container]
+            for container in ax.containers
+        ]
+        return labels, heights
+
+    def test_unnamed_series_do_not_overwrite_strategy(self):
+        """Two unnamed Series (name=None) keep distinct bars and fallback labels."""
+        returns, benchmark = self._make_distinct_series(None, None)
+        fig = plot_core.plot_returns_bars(returns, benchmark, show=False)
+        labels, heights = self._extract_bar_series(fig)
+
+        assert labels == ["Benchmark", "Strategy"]
+        assert len(heights) == 2
+        assert all(val < 0 for val in heights[0])
+        assert all(val > 0 for val in heights[1])
+
+    def test_same_name_series_do_not_overwrite_strategy(self):
+        """Two Series sharing a name (e.g. 'Close') keep distinct bars and labels."""
+        returns, benchmark = self._make_distinct_series("Close", "Close")
+        fig = plot_core.plot_returns_bars(returns, benchmark, show=False)
+        labels, heights = self._extract_bar_series(fig)
+
+        assert labels == ["Benchmark", "Strategy"]
+        assert len(heights) == 2
+        assert all(val < 0 for val in heights[0])
+        assert all(val > 0 for val in heights[1])
+
+    def test_same_name_series_respects_custom_returns_label(self):
+        """Colliding names use returns_label when distinct from Benchmark."""
+        returns, benchmark = self._make_distinct_series("Close", "Close")
+        fig = plot_core.plot_returns_bars(
+            returns, benchmark, returns_label="Portfolio", show=False
+        )
+        labels, heights = self._extract_bar_series(fig)
+
+        assert labels == ["Benchmark", "Portfolio"]
+        assert all(val < 0 for val in heights[0])
+        assert all(val > 0 for val in heights[1])
+
+    def test_collision_with_returns_label_equal_to_benchmark(self):
+        """Even if returns_label='Benchmark', colliding Series remain distinct."""
+        returns, benchmark = self._make_distinct_series("Close", "Close")
+        fig = plot_core.plot_returns_bars(
+            returns, benchmark, returns_label="Benchmark", show=False
+        )
+        labels, heights = self._extract_bar_series(fig)
+
+        assert labels == ["Benchmark", "Strategy"]
+        assert all(val < 0 for val in heights[0])
+        assert all(val > 0 for val in heights[1])
+
+    def test_distinct_custom_names_are_preserved(self):
+        """Custom distinct Series names are preserved unchanged."""
+        returns, benchmark = self._make_distinct_series("MyStrategy", "SPY")
+        fig = plot_core.plot_returns_bars(returns, benchmark, show=False)
+        labels, heights = self._extract_bar_series(fig)
+
+        assert labels == ["SPY", "MyStrategy"]
+        assert all(val < 0 for val in heights[0])
+        assert all(val > 0 for val in heights[1])
+
+    @pytest.mark.parametrize(
+        ("returns_name", "benchmark_name", "expected_labels"),
+        [
+            ("MyStrategy", None, ["Benchmark", "MyStrategy"]),
+            (None, "SPY", ["SPY", "Strategy"]),
+            ("Benchmark", None, ["Benchmark", "Strategy"]),
+            (None, "Strategy", ["Benchmark", "Strategy"]),
+        ],
+    )
+    def test_partial_none_and_fallback_collisions(
+        self, returns_name, benchmark_name, expected_labels
+    ):
+        """Partial None names preserve custom names and avoid fallback collisions."""
+        returns, benchmark = self._make_distinct_series(returns_name, benchmark_name)
+        fig = plot_core.plot_returns_bars(returns, benchmark, show=False)
+        labels, heights = self._extract_bar_series(fig)
+
+        assert labels == expected_labels
+        assert all(val < 0 for val in heights[0])
+        assert all(val > 0 for val in heights[1])
+
+    def test_yearly_returns_wrapper_with_colliding_names(self):
+        """plots.yearly_returns preserves strategy bars when Series share a name."""
+        returns, benchmark = self._make_distinct_series("Close", "Close")
+        fig = plots.yearly_returns(
+            returns, benchmark, prepare_returns=False, show=False
+        )
+        labels, heights = self._extract_bar_series(fig)
+
+        assert labels == ["Benchmark", "Strategy"]
+        assert len(heights) == 2
+        assert all(val < 0 for val in heights[0])
+        assert all(val > 0 for val in heights[1])
+
+    def test_dataframe_returns_benchmark_name_collision(self):
+        """DataFrame returns are not overwritten when benchmark.name collides."""
+        dates = pd.date_range("2020-01-01", "2021-12-31", freq="D")
+        returns_df = pd.DataFrame(
+            {"Close": 0.001, "Alt": 0.002},
+            index=dates,
+        )
+        benchmark = pd.Series(-0.001, index=dates, name="Close")
+        fig = plot_core.plot_returns_bars(returns_df, benchmark, show=False)
+        labels, heights = self._extract_bar_series(fig)
+
+        assert labels == ["Benchmark", "Close", "Alt"]
+        assert len(heights) == 3
+        assert all(val < 0 for val in heights[0])
+        assert all(val > 0 for val in heights[1])
+        assert all(h2 > h1 for h1, h2 in zip(heights[1], heights[2], strict=True))
+
+    def test_dataframe_returns_benchmark_column_and_name_collision(self):
+        """DataFrame already containing 'Benchmark' gets a unique benchmark label."""
+        dates = pd.date_range("2020-01-01", "2021-12-31", freq="D")
+        returns_df = pd.DataFrame(
+            {"Benchmark": 0.001, "Alt": 0.002},
+            index=dates,
+        )
+        benchmark = pd.Series(-0.001, index=dates, name="Benchmark")
+        fig = plot_core.plot_returns_bars(returns_df, benchmark, show=False)
+        labels, heights = self._extract_bar_series(fig)
+
+        assert labels == ["Benchmark (1)", "Benchmark", "Alt"]
+        assert len(heights) == 3
+        assert all(val < 0 for val in heights[0])
+        assert all(val > 0 for val in heights[1])
