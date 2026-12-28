@@ -23,7 +23,7 @@ import threading
 import numpy as _np
 import pandas as _pd
 
-from ._compat import safe_concat, safe_yfinance_download
+from ._compat import normalize_timezone, safe_concat, safe_yfinance_download
 
 # Type alias for return data
 Returns = _pd.Series | _pd.DataFrame
@@ -813,6 +813,12 @@ def _prepare_benchmark(benchmark=None, period="max", rf=0.0, prepare_returns=Tru
     elif isinstance(benchmark, _pd.DataFrame):
         benchmark = benchmark[benchmark.columns[0]].copy()
 
+    # Normalize timezone information for consistent comparisons before alignment
+    # Convert to UTC if timezone-aware, then make naive
+    benchmark = normalize_timezone(benchmark)
+    if isinstance(period, _pd.DatetimeIndex) and period.tz is not None:
+        period = period.tz_convert("UTC").tz_localize(None)
+
     # Align benchmark with strategy period if needed
     if isinstance(period, _pd.DatetimeIndex) and set(period) != set(benchmark.index):
         # Adjust Benchmark to Strategy frequency
@@ -825,12 +831,6 @@ def _prepare_benchmark(benchmark=None, period="max", rf=0.0, prepare_returns=Tru
             .fillna(0)
         )
         benchmark = benchmark[benchmark.index.isin(period)]
-
-    # Normalize timezone information for consistent comparisons
-    # Convert to UTC if timezone-aware, then make naive
-    if hasattr(benchmark.index, "tz") and benchmark.index.tz is not None:
-        benchmark = benchmark.tz_convert("UTC").tz_localize(None)
-    # If already timezone-naive, no action needed
 
     # Prepare returns or return raw data. The benchmark is never converted to
     # excess returns here: callers subtract rf from strategy and benchmark

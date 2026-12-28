@@ -930,3 +930,120 @@ class TestConditionalValueAtRisk:
 
         assert list(result.index) == ["a", "b"]
         assert result["b"] == pytest.approx(result["a"] * 2, rel=1e-9)
+
+
+class TestBenchmarkStatsTimezoneNormalization:
+    """
+    When prepare_returns=False, benchmark comparison stats skipped
+    _prepare_returns() and left returns timezone-aware while
+    _prepare_benchmark() stripped timezone info, causing alignment failures.
+    """
+
+    @staticmethod
+    def _series():
+        rng = np.random.default_rng(19)
+        idx = pd.bdate_range("2024-01-01", periods=30)
+        bench = pd.Series(rng.normal(0.0005, 0.008, len(idx)), index=idx)
+        strat = 0.75 * bench + rng.normal(0.0002, 0.005, len(idx))
+        return strat, bench
+
+    def test_tz_aware_returns_with_naive_benchmark_prepare_returns_false(self):
+        strat_naive, bench_naive = self._series()
+        strat_utc = strat_naive.tz_localize("UTC")
+
+        assert stats.r_squared(
+            strat_utc, bench_naive, prepare_returns=False
+        ) == pytest.approx(
+            stats.r_squared(strat_naive, bench_naive, prepare_returns=False)
+        )
+        assert stats.information_ratio(
+            strat_utc, bench_naive, prepare_returns=False
+        ) == pytest.approx(
+            stats.information_ratio(strat_naive, bench_naive, prepare_returns=False)
+        )
+        pd.testing.assert_series_equal(
+            stats.greeks(strat_utc, bench_naive, prepare_returns=False),
+            stats.greeks(strat_naive, bench_naive, prepare_returns=False),
+        )
+        rolling = stats.rolling_greeks(
+            strat_utc, bench_naive, periods=10, prepare_returns=False
+        )
+        expected_rolling = stats.rolling_greeks(
+            strat_naive, bench_naive, periods=10, prepare_returns=False
+        )
+        assert rolling.index.tz is None
+        pd.testing.assert_frame_equal(rolling, expected_rolling, check_freq=False)
+        # Caller input timezone is preserved
+        assert str(strat_utc.index.tz) == "UTC"
+
+    @pytest.mark.parametrize("tz", ["UTC", "America/New_York"])
+    @pytest.mark.parametrize("prepare_returns", [False, True])
+    def test_both_tz_aware_returns_and_benchmark(self, tz, prepare_returns):
+        strat_naive, bench_naive = self._series()
+        strat_tz = strat_naive.tz_localize(tz)
+        bench_tz = bench_naive.tz_localize(tz)
+
+        assert stats.r_squared(
+            strat_tz, bench_tz, prepare_returns=prepare_returns
+        ) == pytest.approx(
+            stats.r_squared(strat_naive, bench_naive, prepare_returns=prepare_returns)
+        )
+        assert stats.information_ratio(
+            strat_tz, bench_tz, prepare_returns=prepare_returns
+        ) == pytest.approx(
+            stats.information_ratio(
+                strat_naive, bench_naive, prepare_returns=prepare_returns
+            )
+        )
+        pd.testing.assert_series_equal(
+            stats.greeks(strat_tz, bench_tz, prepare_returns=prepare_returns),
+            stats.greeks(strat_naive, bench_naive, prepare_returns=prepare_returns),
+        )
+        rolling = stats.rolling_greeks(
+            strat_tz, bench_tz, periods=10, prepare_returns=prepare_returns
+        )
+        expected_rolling = stats.rolling_greeks(
+            strat_naive, bench_naive, periods=10, prepare_returns=prepare_returns
+        )
+        assert rolling.index.tz is None
+        pd.testing.assert_frame_equal(
+            rolling.reset_index(drop=True), expected_rolling.reset_index(drop=True)
+        )
+        assert str(strat_tz.index.tz) == tz
+        assert str(bench_tz.index.tz) == tz
+
+    def test_non_utc_returns_with_naive_benchmark_matches_prepare_returns_true(self):
+        strat_naive, bench_naive = self._series()
+        strat_ny = strat_naive.tz_localize("America/New_York")
+
+        assert stats.r_squared(
+            strat_ny, bench_naive, prepare_returns=False
+        ) == pytest.approx(stats.r_squared(strat_ny, bench_naive, prepare_returns=True))
+        assert stats.information_ratio(
+            strat_ny, bench_naive, prepare_returns=False
+        ) == pytest.approx(
+            stats.information_ratio(strat_ny, bench_naive, prepare_returns=True)
+        )
+        pd.testing.assert_series_equal(
+            stats.greeks(strat_ny, bench_naive, prepare_returns=False),
+            stats.greeks(strat_ny, bench_naive, prepare_returns=True),
+        )
+        pd.testing.assert_frame_equal(
+            stats.rolling_greeks(
+                strat_ny, bench_naive, periods=10, prepare_returns=False
+            ),
+            stats.rolling_greeks(
+                strat_ny, bench_naive, periods=10, prepare_returns=True
+            ),
+        )
+
+    def test_prepare_benchmark_handles_tz_mismatch_with_different_dates(self):
+        strat_naive, bench_naive = self._series()
+        # Drop a few benchmark dates to exercise the reindexing branch
+        bench_utc_subset = bench_naive.iloc[::2].tz_localize("UTC")
+
+        aligned = utils._prepare_benchmark(bench_utc_subset, strat_naive.index)
+        expected = utils._prepare_benchmark(bench_naive.iloc[::2], strat_naive.index)
+
+        assert aligned.index.tz is None
+        pd.testing.assert_series_equal(aligned, expected)

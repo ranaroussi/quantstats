@@ -39,7 +39,7 @@ from scipy.stats import linregress as _linregress
 from scipy.stats import norm as _norm
 
 from . import utils as _utils
-from ._compat import safe_concat, safe_resample
+from ._compat import normalize_timezone, safe_concat, safe_resample
 from .utils import validate_input
 
 # Type aliases for common types (Python 3.10+ syntax)
@@ -2849,6 +2849,8 @@ def r_squared(returns, benchmark, prepare_returns=True):
     """
     if prepare_returns:
         returns = _utils._prepare_returns(returns)
+    else:
+        returns = normalize_timezone(returns)
 
     # Prepare benchmark to match returns index
     benchmark = _utils._prepare_benchmark(benchmark, returns.index)
@@ -2906,6 +2908,8 @@ def information_ratio(returns, benchmark, prepare_returns=True):
     """
     if prepare_returns:
         returns = _utils._prepare_returns(returns)
+    else:
+        returns = normalize_timezone(returns)
 
     # Prepare benchmark to match returns index
     benchmark = _utils._prepare_benchmark(benchmark, returns.index)
@@ -2951,6 +2955,8 @@ def greeks(returns, benchmark, periods=252.0, prepare_returns=True):
     # Data preparation
     if prepare_returns:
         returns = _utils._prepare_returns(returns)
+    else:
+        returns = normalize_timezone(returns)
     benchmark = _utils._prepare_benchmark(benchmark, returns.index)
     # ----------------------------
 
@@ -3010,6 +3016,8 @@ def rolling_greeks(returns, benchmark, periods=252, prepare_returns=True):
     """
     if prepare_returns:
         returns = _utils._prepare_returns(returns)
+    else:
+        returns = normalize_timezone(returns)
 
     # Create combined DataFrame for rolling calculations
     df = _pd.DataFrame(
