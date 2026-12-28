@@ -4,12 +4,18 @@ Tests for quantstats.reports module
 
 import os
 import tempfile
+from unittest.mock import patch
+
+import matplotlib
+
+matplotlib.use("Agg")
 
 import numpy as np
 import pandas as pd
 import pytest
 
-from quantstats import reports
+from quantstats import plots, reports, stats
+from quantstats._plotting import core as plot_core
 
 
 @pytest.fixture
@@ -139,6 +145,78 @@ class TestHTMLReport:
         finally:
             if os.path.exists(output_path):
                 os.remove(output_path)
+
+    def test_html_forwards_rf_to_rolling_sharpe_and_sortino(
+        self, sample_returns, tmp_path
+    ):
+        """Test that reports.html forwards rf to rolling_sharpe and rolling_sortino plots."""
+        output_path = tmp_path / "report_rf.html"
+        rf = 0.05
+
+        with (
+            patch.object(
+                plots, "rolling_sharpe", wraps=plots.rolling_sharpe
+            ) as mock_sharpe,
+            patch.object(
+                plots, "rolling_sortino", wraps=plots.rolling_sortino
+            ) as mock_sortino,
+        ):
+            reports.html(sample_returns, output=str(output_path), rf=rf)
+
+        mock_sharpe.assert_called_once()
+        mock_sortino.assert_called_once()
+        assert mock_sharpe.call_args.kwargs["rf"] == rf
+        assert mock_sortino.call_args.kwargs["rf"] == rf
+
+    def test_html_rolling_sharpe_and_sortino_plots_reflect_rf(
+        self, sample_returns, tmp_path
+    ):
+        """Test that plotted rolling Sharpe and Sortino series use the passed rf."""
+        output_path = tmp_path / "report_rf_values.html"
+        rf = 0.05
+        captured = {}
+        orig_plot_rolling_stats = plot_core.plot_rolling_stats
+
+        def capture_rolling_stats(returns, *args, **kwargs):
+            title = kwargs.get("title", "")
+            if title.startswith("Rolling Sharpe"):
+                captured["sharpe"] = returns.copy()
+            elif title.startswith("Rolling Sortino"):
+                captured["sortino"] = returns.copy()
+            return orig_plot_rolling_stats(returns, *args, **kwargs)
+
+        with patch.object(
+            plot_core, "plot_rolling_stats", side_effect=capture_rolling_stats
+        ):
+            reports.html(sample_returns, output=str(output_path), rf=rf)
+
+        expected_sharpe = stats.rolling_sharpe(
+            sample_returns, rf=rf, rolling_period=126, periods_per_year=252
+        )
+        expected_sortino = stats.rolling_sortino(
+            sample_returns, rf=rf, rolling_period=126, periods_per_year=252
+        )
+        zero_rf_sharpe = stats.rolling_sharpe(
+            sample_returns, rf=0.0, rolling_period=126, periods_per_year=252
+        )
+        zero_rf_sortino = stats.rolling_sortino(
+            sample_returns, rf=0.0, rolling_period=126, periods_per_year=252
+        )
+
+        pd.testing.assert_series_equal(
+            captured["sharpe"], expected_sharpe, check_names=False
+        )
+        pd.testing.assert_series_equal(
+            captured["sortino"], expected_sortino, check_names=False
+        )
+        assert not np.allclose(
+            captured["sharpe"].dropna().to_numpy(),
+            zero_rf_sharpe.dropna().to_numpy(),
+        )
+        assert not np.allclose(
+            captured["sortino"].dropna().to_numpy(),
+            zero_rf_sortino.dropna().to_numpy(),
+        )
 
 
 class TestMetrics:
