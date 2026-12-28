@@ -939,7 +939,9 @@ def yearly_returns(
         title += "  vs Benchmark"
         # Prepare and resample benchmark data
         benchmark = _get_utils()._prepare_benchmark(benchmark, returns.index)
-        benchmark = safe_resample(benchmark, "YE", _get_stats().comp)
+        benchmark = safe_resample(
+            benchmark, "YE", _get_stats().comp if compounded else "sum"
+        )
         benchmark = safe_resample(benchmark, "YE", "last")
 
     # Prepare returns data if requested
