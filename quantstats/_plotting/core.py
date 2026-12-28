@@ -1157,7 +1157,7 @@ def plot_rolling_beta(
             for col in returns.columns
         }
         for name, b in beta.items():
-            ax.plot(b, lw=lw, label=name + " " + f"({window1_label})", color=colors[i])
+            ax.plot(b, lw=lw, label=f"{name} ({window1_label})", color=colors[i])
             i += 1
 
     # Calculate and plot secondary beta window if provided
@@ -1184,7 +1184,7 @@ def plot_rolling_beta(
                     beta_w2,
                     lw=lw,
                     ls="--",
-                    label=name + " " + f"({window2_label})",
+                    label=f"{name} ({window2_label})",
                     alpha=0.5,
                     color=colors[i],
                 )
