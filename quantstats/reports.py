@@ -1566,10 +1566,10 @@ def metrics(
         metrics["Risk of Ruin %"] = _get_stats().risk_of_ruin(df, prepare_returns=False)
 
         # Value at Risk metrics
-        metrics["Daily Value-at-Risk %"] = -abs(
+        metrics["Daily Value-at-Risk %"] = (
             _get_stats().var(df, prepare_returns=False) * pct
         )
-        metrics["Expected Shortfall (cVaR) %"] = -abs(
+        metrics["Expected Shortfall (cVaR) %"] = (
             _get_stats().cvar(df, prepare_returns=False) * pct
         )
 

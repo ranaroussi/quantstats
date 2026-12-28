@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from quantstats import reports
+from quantstats import reports, stats
 
 
 @pytest.fixture
@@ -173,6 +173,77 @@ class TestMetrics:
         result_with_rf = reports.metrics(sample_returns, rf=0.02, display=False)
         # Results should be different
         assert not result_no_rf.equals(result_with_rf)
+
+    def test_metrics_preserves_positive_var_and_cvar_sign(self, sample_benchmark):
+        """Positive left-tail VaR/cVaR must not be flipped into losses."""
+        dates = pd.date_range("2020-01-01", periods=100, freq="B")
+        positive_returns = pd.Series(
+            [0.02 + (i % 5) * 0.001 for i in range(100)],
+            index=dates,
+            name="Strategy",
+        )
+        expected_var = stats.var(positive_returns, prepare_returns=False)
+        expected_cvar = stats.cvar(positive_returns, prepare_returns=False)
+        assert expected_var > 0
+        assert expected_cvar > 0
+
+        result = reports.metrics(positive_returns, mode="full", display=False)
+        assert result.loc["Daily Value-at-Risk", "Strategy"] == pytest.approx(
+            round(expected_var, 2)
+        )
+        assert result.loc["Expected Shortfall (cVaR)", "Strategy"] == pytest.approx(
+            round(expected_cvar, 2)
+        )
+        assert result.loc["Daily Value-at-Risk", "Strategy"] > 0
+        assert result.loc["Expected Shortfall (cVaR)", "Strategy"] > 0
+
+        result_pct = reports.metrics(
+            positive_returns, mode="full", display=False, as_pct=True
+        )
+        assert result_pct.loc["Daily Value-at-Risk", "Strategy"] == pytest.approx(
+            round(expected_var * 100, 2)
+        )
+        assert result_pct.loc["Expected Shortfall (cVaR)", "Strategy"] == pytest.approx(
+            round(expected_cvar * 100, 2)
+        )
+
+        # Side-by-side with a negative-tail benchmark preserves both signs
+        bench = sample_benchmark.reindex(dates).dropna()
+        aligned_pos = positive_returns.reindex(bench.index)
+        with_bench = reports.metrics(
+            aligned_pos, benchmark=bench, mode="full", display=False, as_pct=True
+        )
+        expected_bench_var = stats.var(bench, prepare_returns=False)
+        expected_bench_cvar = stats.cvar(bench, prepare_returns=False)
+        assert expected_bench_var < 0
+        assert expected_bench_cvar < 0
+        assert with_bench.loc["Daily Value-at-Risk", "Strategy"] > 0
+        assert with_bench.loc["Expected Shortfall (cVaR)", "Strategy"] > 0
+        assert with_bench.loc["Daily Value-at-Risk", "Benchmark"] == pytest.approx(
+            round(expected_bench_var * 100, 2)
+        )
+        assert with_bench.loc[
+            "Expected Shortfall (cVaR)", "Benchmark"
+        ] == pytest.approx(round(expected_bench_cvar * 100, 2))
+
+    def test_metrics_preserves_negative_var_and_cvar_sign(self, sample_returns):
+        """Standard return series with negative VaR/cVaR remain negative."""
+        expected_var = stats.var(sample_returns, prepare_returns=False)
+        expected_cvar = stats.cvar(sample_returns, prepare_returns=False)
+        assert expected_var < 0
+        assert expected_cvar < 0
+
+        result = reports.metrics(
+            sample_returns, mode="full", display=False, as_pct=True
+        )
+        assert result.loc["Daily Value-at-Risk", "Strategy"] == pytest.approx(
+            round(expected_var * 100, 2)
+        )
+        assert result.loc["Expected Shortfall (cVaR)", "Strategy"] == pytest.approx(
+            round(expected_cvar * 100, 2)
+        )
+        assert result.loc["Daily Value-at-Risk", "Strategy"] < 0
+        assert result.loc["Expected Shortfall (cVaR)", "Strategy"] < 0
 
 
 class TestMatchDates:
