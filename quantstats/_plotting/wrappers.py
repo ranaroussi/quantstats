@@ -1744,6 +1744,8 @@ def monthly_heatmap(
     # Select color map based on grayscale preference
     cmap = "gray" if grayscale else "RdYlGn"
 
+    returns_orig = returns
+
     # Convert to monthly returns and convert to percentage
     returns = (
         _get_stats().monthly_returns(returns, eoy=eoy, compounded=compounded) * 100
@@ -1787,9 +1789,13 @@ def monthly_heatmap(
             fontweight="bold",
             color="black",
         )
+        # Prepare benchmark to match strategy index (handles ticker strings and DataFrames)
+        benchmark = _get_utils()._prepare_benchmark(benchmark, returns_orig.index)
         # Calculate benchmark monthly returns
         benchmark = (
-            _get_stats().monthly_returns(benchmark, eoy=eoy, compounded=compounded)
+            _get_stats().monthly_returns(
+                benchmark, eoy=eoy, compounded=compounded, prepare_returns=False
+            )
             * 100
         )
         # Calculate active returns (strategy - benchmark)
