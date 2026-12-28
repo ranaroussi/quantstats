@@ -930,3 +930,116 @@ class TestConditionalValueAtRisk:
 
         assert list(result.index) == ["a", "b"]
         assert result["b"] == pytest.approx(result["a"] * 2, rel=1e-9)
+
+
+class TestLooksLikeReturnsConsistency:
+    """
+    _looks_like_returns used inconsistent boundary comparisons between
+    DataFrame (min <= 0 or max < 1), Series (min < 0 or max < 1), and
+    _prepare_returns (prices when min >= 0 and max > 1, i.e. returns when
+    min < 0 or max <= 1).
+    """
+
+    @pytest.mark.parametrize(
+        ("values", "expected"),
+        [
+            ([0.0, 2.0, 3.0], False),
+            ([0.0, 1.0], True),
+            ([1.0, 1.0], True),
+            ([-0.1, 2.0], True),
+            ([0.01, 0.02, 0.03], True),
+            ([100.0, 110.0, 120.0], False),
+            ([np.nan, 0.0, 2.0, 3.0], False),
+            ([np.nan, 0.0, 1.0], True),
+            ([np.nan, np.nan], False),
+            ([], False),
+        ],
+    )
+    def test_series_and_single_col_dataframe_parity(self, values, expected):
+        idx = pd.date_range("2024-01-01", periods=len(values), freq="D")
+        series = pd.Series(values, index=idx, dtype=float, name="s")
+        frame = series.to_frame()
+
+        series_flag = utils._looks_like_returns(series)
+        frame_flags = utils._looks_like_returns(frame)
+
+        assert series_flag is expected
+        assert isinstance(frame_flags, pd.Series)
+        assert list(frame_flags.index) == ["s"]
+        assert bool(frame_flags.iloc[0]) is expected
+
+    @pytest.mark.parametrize(
+        "values",
+        [
+            [0.0, 2.0, 3.0],
+            [0.0, 1.0],
+            [1.0, 1.0],
+            [-0.1, 2.0],
+            [100.0, 110.0, 120.0],
+            [np.nan, 0.0, 2.0, 3.0],
+            [np.nan, 0.0, 1.0],
+        ],
+    )
+    def test_matches_prepare_returns_classification(self, values):
+        idx = pd.date_range("2024-01-01", periods=len(values), freq="D")
+        series = pd.Series(values, index=idx, dtype=float, name="s")
+        frame = series.to_frame()
+
+        utils._PREPARE_RETURNS_CACHE.clear()
+        prepared_series = utils._prepare_returns(series, apply_rf=False)
+        prepared_frame = utils._prepare_returns(frame, apply_rf=False)
+
+        expected_pct = series.pct_change(fill_method=None).replace(
+            [np.inf, -np.inf], np.nan
+        )
+        expected_raw = series.replace([np.inf, -np.inf], np.nan)
+
+        is_returns_series = utils._looks_like_returns(series)
+        is_returns_frame = bool(utils._looks_like_returns(frame).iloc[0])
+
+        assert is_returns_series is is_returns_frame
+        expected_prepared = expected_raw if is_returns_series else expected_pct
+        pd.testing.assert_series_equal(prepared_series, expected_prepared)
+        pd.testing.assert_series_equal(prepared_frame["s"], expected_prepared)
+
+    def test_prepare_prices_consistent_for_boundary_and_all_nan_inputs(self):
+        idx = pd.date_range("2024-01-01", periods=3, freq="D")
+        prices_with_zero = pd.Series([0.0, 2.0, 3.0], index=idx, name="p")
+        returns_with_one = pd.Series([0.0, 1.0, 0.5], index=idx, name="r")
+        all_nan = pd.Series([np.nan, np.nan, np.nan], index=idx, name="n")
+
+        for s in (prices_with_zero, returns_with_one, all_nan):
+            pd.testing.assert_series_equal(
+                utils._prepare_prices(s),
+                utils._prepare_prices(s.to_frame())[s.name],
+            )
+
+        # [0.0, 2.0, 3.0] is treated as prices (unchanged), [0.0, 1.0, 0.5] is
+        # converted from returns, and all-NaN stays NaN rather than becoming 1.0.
+        pd.testing.assert_series_equal(
+            utils._prepare_prices(prices_with_zero), prices_with_zero
+        )
+        pd.testing.assert_series_equal(
+            utils._prepare_prices(returns_with_one),
+            utils.to_prices(returns_with_one, base=1.0),
+        )
+        assert utils._prepare_prices(all_nan).isna().all()
+
+    def test_multi_column_dataframe_classifies_each_column_independently(self):
+        idx = pd.date_range("2024-01-01", periods=3, freq="D")
+        frame = pd.DataFrame(
+            {
+                "price_with_zero": [0.0, 2.0, 3.0],
+                "returns_to_one": [0.0, 1.0, 0.5],
+                "all_nan": [np.nan, np.nan, np.nan],
+            },
+            index=idx,
+        )
+
+        flags = utils._looks_like_returns(frame)
+
+        expected = pd.Series(
+            {"price_with_zero": False, "returns_to_one": True, "all_nan": False},
+            dtype=bool,
+        )
+        pd.testing.assert_series_equal(flags, expected)
