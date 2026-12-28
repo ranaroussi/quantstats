@@ -930,3 +930,64 @@ class TestConditionalValueAtRisk:
 
         assert list(result.index) == ["a", "b"]
         assert result["b"] == pytest.approx(result["a"] * 2, rel=1e-9)
+
+
+class TestValueAtRiskDataFrame:
+    """
+    value_at_risk() is annotated to return float | pd.Series, matching
+    conditional_value_at_risk() and other stats helpers, but scipy's
+    norm.ppf() returned a bare numpy.ndarray for DataFrame inputs and
+    dropped column labels.
+    """
+
+    def test_multi_column_dataframe_returns_labeled_series(self, daily_returns):
+        frame = pd.DataFrame({"a": daily_returns, "b": daily_returns * 2})
+
+        result = stats.value_at_risk(frame)
+        shorthand = stats.var(frame)
+
+        assert isinstance(result, pd.Series)
+        assert list(result.index) == ["a", "b"]
+        assert result["a"] == pytest.approx(stats.value_at_risk(daily_returns))
+        assert result["b"] == pytest.approx(stats.value_at_risk(daily_returns * 2))
+        pd.testing.assert_series_equal(shorthand, result)
+
+    def test_single_column_dataframe_returns_labeled_series(self, daily_returns):
+        frame = pd.DataFrame({"Strategy": daily_returns})
+
+        result = stats.value_at_risk(frame)
+        shorthand = stats.var(frame)
+
+        assert isinstance(result, pd.Series)
+        assert list(result.index) == ["Strategy"]
+        assert result["Strategy"] == pytest.approx(stats.value_at_risk(daily_returns))
+        pd.testing.assert_series_equal(shorthand, result)
+
+    def test_series_input_returns_scalar(self, daily_returns):
+        result = stats.value_at_risk(daily_returns)
+        shorthand = stats.var(daily_returns)
+
+        assert np.isscalar(result)
+        assert np.isfinite(result)
+        assert result < 0
+        assert shorthand == pytest.approx(result)
+
+    def test_dataframe_respects_sigma_confidence_and_prepare_flag(self, daily_returns):
+        frame = pd.DataFrame({"x": daily_returns, "y": daily_returns * 1.5})
+
+        result = stats.value_at_risk(
+            frame, sigma=2, confidence=99, prepare_returns=False
+        )
+
+        assert isinstance(result, pd.Series)
+        assert list(result.index) == ["x", "y"]
+        assert result["x"] == pytest.approx(
+            stats.value_at_risk(
+                daily_returns, sigma=2, confidence=99, prepare_returns=False
+            )
+        )
+        assert result["y"] == pytest.approx(
+            stats.value_at_risk(
+                daily_returns * 1.5, sigma=2, confidence=99, prepare_returns=False
+            )
+        )

@@ -2049,7 +2049,10 @@ def value_at_risk(
         confidence = confidence / 100
 
     # Calculate VaR using normal distribution inverse CDF
-    return _norm.ppf(1 - confidence, mu, sigma)
+    res = _norm.ppf(1 - confidence, mu, sigma)
+    if isinstance(returns, _pd.DataFrame):
+        return _pd.Series(res, index=returns.columns)
+    return res
 
 
 def var(returns, sigma=1, confidence=0.95, prepare_returns=True):
