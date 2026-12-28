@@ -930,3 +930,90 @@ class TestConditionalValueAtRisk:
 
         assert list(result.index) == ["a", "b"]
         assert result["b"] == pytest.approx(result["a"] * 2, rel=1e-9)
+
+
+class TestMakePortfolioRangeIndexAndRoundTo:
+    """
+    make_portfolio used to crash with TypeError on integer/RangeIndex inputs
+    when constructing the initial balance row via Timedelta(days=-1), and
+    skipped rounding when round_to=0 because 0 is falsy.
+    """
+
+    def test_range_index_series_prepends_initial_balance(self):
+        returns = pd.Series([0.01, -0.02, 0.03])
+
+        result = utils.make_portfolio(returns, start_balance=1000.0)
+
+        assert isinstance(result, pd.Series)
+        assert list(result.index) == [-1, 0, 1, 2]
+        assert result.iloc[0] == pytest.approx(1000.0)
+        expected_tail = 1000.0 * (1 + returns).cumprod()
+        np.testing.assert_allclose(result.iloc[1:].values, expected_tail.values)
+
+    def test_integer_index_custom_start_preserves_name(self):
+        returns = pd.Series([0.10, -0.05], index=pd.Index([10, 11], name="step"))
+
+        result = utils.make_portfolio(returns, start_balance=100.0)
+
+        assert list(result.index) == [9, 10, 11]
+        assert result.index.name == "step"
+        np.testing.assert_allclose(result.values, [100.0, 110.0, 104.5])
+
+    @pytest.mark.parametrize("mode", ["comp", "cumsum", "fixed"])
+    def test_range_index_dataframe_all_modes(self, mode):
+        frame = pd.DataFrame({"a": [0.01, 0.02], "b": [-0.01, 0.03]})
+
+        result = utils.make_portfolio(frame, start_balance=1000.0, mode=mode)
+
+        assert isinstance(result, pd.DataFrame)
+        assert list(result.index) == [-1, 0, 1]
+        assert list(result.columns) == ["a", "b"]
+        assert result.iloc[0]["a"] == pytest.approx(1000.0)
+        assert result.iloc[0]["b"] == pytest.approx(1000.0)
+
+    def test_datetime_index_behavior_unchanged(self):
+        idx = pd.date_range("2024-01-01", periods=3, freq="D")
+        returns = pd.Series([0.01234, -0.02345, 0.03456], index=idx)
+
+        result = utils.make_portfolio(returns, start_balance=1000.0)
+
+        expected_idx = pd.date_range("2023-12-31", periods=4, freq="D")
+        pd.testing.assert_index_equal(result.index, expected_idx)
+        expected_vals = np.concatenate(
+            [[1000.0], (1000.0 * (1 + returns).cumprod()).values]
+        )
+        np.testing.assert_allclose(result.values, expected_vals)
+
+        frame = pd.DataFrame(
+            {"a": [0.01234, -0.02345], "b": [0.02, 0.03]}, index=idx[:2]
+        )
+        df_result = utils.make_portfolio(frame, start_balance=1000.0)
+        pd.testing.assert_index_equal(
+            df_result.index, pd.date_range("2023-12-31", periods=3, freq="D")
+        )
+        assert list(df_result.columns) == ["a", "b"]
+        assert df_result.iloc[0]["a"] == pytest.approx(1000.0)
+        assert df_result.iloc[0]["b"] == pytest.approx(1000.0)
+
+    def test_round_to_zero_rounds_to_integer_dollars(self):
+        idx = pd.date_range("2024-01-01", periods=3, freq="D")
+        returns = pd.Series([0.01234, -0.02345, 0.03456], index=idx)
+
+        unrounded = utils.make_portfolio(returns, start_balance=1000.0, round_to=None)
+        rounded = utils.make_portfolio(returns, start_balance=1000.0, round_to=0)
+
+        assert not np.allclose(unrounded.values, np.round(unrounded.values, 0))
+        pd.testing.assert_series_equal(rounded, np.round(unrounded, 0))
+        np.testing.assert_allclose(rounded.values, [1000.0, 1012.0, 989.0, 1023.0])
+
+    def test_round_to_zero_with_range_index_and_dataframe(self):
+        returns = pd.Series([0.01234, -0.02345, 0.03456])
+        result = utils.make_portfolio(returns, start_balance=1000.0, round_to=0)
+        assert list(result.index) == [-1, 0, 1, 2]
+        np.testing.assert_allclose(result.values, [1000.0, 1012.0, 989.0, 1023.0])
+
+        frame = pd.DataFrame({"a": [0.01234, -0.02345], "b": [0.02345, 0.03456]})
+        df_result = utils.make_portfolio(frame, start_balance=1000.0, round_to=0)
+        assert list(df_result.index) == [-1, 0, 1]
+        np.testing.assert_allclose(df_result["a"].values, [1000.0, 1012.0, 989.0])
+        np.testing.assert_allclose(df_result["b"].values, [1000.0, 1023.0, 1059.0])

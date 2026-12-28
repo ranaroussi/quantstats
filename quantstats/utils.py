@@ -1053,7 +1053,18 @@ def make_portfolio(returns, start_balance=1e5, mode="comp", round_to=None):
         p1 = start_balance + comp_rev.cumsum()
 
     # Add day before with starting balance
-    p0 = _pd.Series(data=start_balance, index=p1.index + _pd.Timedelta(days=-1))[:1]
+    if isinstance(p1.index, _pd.DatetimeIndex):
+        p0 = _pd.Series(data=start_balance, index=p1.index + _pd.Timedelta(days=-1))[:1]
+    elif _pd.api.types.is_integer_dtype(p1.index):
+        if len(p1.index) > 0:
+            p0 = _pd.Series(
+                data=start_balance,
+                index=_pd.Index([int(p1.index[0]) - 1], name=p1.index.name),
+            )
+        else:
+            p0 = _pd.Series(dtype=float, index=p1.index[:0])
+    else:
+        p0 = _pd.Series(data=start_balance, index=p1.index + _pd.Timedelta(days=-1))[:1]
 
     # Combine starting balance with portfolio values
     portfolio = safe_concat([p0, p1])
@@ -1064,7 +1075,7 @@ def make_portfolio(returns, start_balance=1e5, mode="comp", round_to=None):
         portfolio.drop(columns=[0], inplace=True)
 
     # Round if requested
-    if round_to:
+    if round_to is not None:
         portfolio = _np.round(portfolio, round_to)
 
     return portfolio
