@@ -930,3 +930,84 @@ class TestConditionalValueAtRisk:
 
         assert list(result.index) == ["a", "b"]
         assert result["b"] == pytest.approx(result["a"] * 2, rel=1e-9)
+
+
+class TestComparePriceBenchmark:
+    """
+    stats.compare() aggregated raw benchmark prices without converting them to
+    returns via _prepare_returns(), inflating benchmark percentages and causing
+    overflows when benchmark dates differed from strategy dates.
+    """
+
+    @pytest.mark.parametrize("aggregate", [None, "ME", "YE"])
+    @pytest.mark.parametrize("compounded", [True, False])
+    def test_price_series_benchmark_matches_return_benchmark(
+        self, aggregate, compounded
+    ):
+        dates = pd.date_range("2023-01-01", periods=60, freq="B")
+        rng = np.random.default_rng(42)
+        returns = pd.Series(rng.normal(0.001, 0.01, len(dates)), index=dates)
+        bench_returns = pd.Series(rng.normal(0.0008, 0.01, len(dates)), index=dates)
+        bench_prices = 100.0 * (1.0 + bench_returns).cumprod()
+        bench_prices_snapshot = bench_prices.copy()
+
+        from_prices = stats.compare(
+            returns, bench_prices, aggregate=aggregate, compounded=compounded
+        )
+        from_returns = stats.compare(
+            returns,
+            bench_prices.pct_change(),
+            aggregate=aggregate,
+            compounded=compounded,
+        )
+
+        pd.testing.assert_frame_equal(from_prices, from_returns)
+        pd.testing.assert_series_equal(bench_prices, bench_prices_snapshot)
+
+    def test_dataframe_price_benchmark_and_multi_strategy_returns(self):
+        dates = pd.date_range("2023-01-01", periods=60, freq="B")
+        rng = np.random.default_rng(7)
+        returns_df = pd.DataFrame(
+            {
+                "A": rng.normal(0.001, 0.01, len(dates)),
+                "B": rng.normal(0.0005, 0.012, len(dates)),
+            },
+            index=dates,
+        )
+        bench_prices = pd.Series(
+            100.0 * (1.0 + rng.normal(0.0007, 0.01, len(dates))).cumprod(),
+            index=dates,
+            name="Bench",
+        )
+        bench_prices_df = bench_prices.to_frame()
+
+        from_prices = stats.compare(returns_df, bench_prices_df, aggregate="YE")
+        from_returns = stats.compare(
+            returns_df, bench_prices.pct_change(), aggregate="YE"
+        )
+
+        pd.testing.assert_frame_equal(from_prices, from_returns)
+
+    def test_mismatched_index_price_benchmark_has_no_overflow(self):
+        dates_r = pd.date_range("2023-01-01", periods=200, freq="B")
+        dates_b = pd.date_range("2022-12-01", periods=250, freq="B")
+        returns = pd.Series(0.001, index=dates_r)
+        bench_prices = pd.Series(
+            100.0 * (1.001 ** np.arange(len(dates_b))), index=dates_b
+        )
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", RuntimeWarning)
+            from_prices = stats.compare(returns, bench_prices, aggregate="YE")
+
+        from_returns = stats.compare(returns, bench_prices.pct_change(), aggregate="YE")
+        pd.testing.assert_frame_equal(from_prices, from_returns)
+
+    def test_prepare_returns_false_preserves_large_positive_benchmark_returns(self):
+        dates = pd.date_range("2023-01-01", periods=3, freq="D")
+        returns = pd.Series([0.01, 0.02, 0.03], index=dates)
+        bench_returns = pd.Series([0.0, 0.25, 1.5], index=dates)
+
+        result = stats.compare(returns, bench_returns, prepare_returns=False)
+
+        np.testing.assert_allclose(result["Benchmark"].to_numpy(), [0.0, 25.0, 150.0])
