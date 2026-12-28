@@ -463,6 +463,10 @@ def earnings(
     colors = _GRAYSCALE_COLORS if grayscale else _FLATUI_COLORS
     alpha = 0.5 if grayscale else 0.8
 
+    # Squeeze single-column DataFrame to Series for consistent P&L and peak handling
+    if isinstance(returns, _pd.DataFrame) and len(returns.columns) == 1:
+        returns = returns.iloc[:, 0]
+
     # Convert returns to portfolio dollar values
     returns = _get_utils().make_portfolio(returns, start_balance, mode)
 
@@ -492,41 +496,76 @@ def earnings(
 
     # Add subtitle with date range and P&L information
     if subtitle:
-        ax.set_title(
-            "\n%s - %s ;  P&L: %s (%s)                "
-            % (
-                returns.index.date[1:2][0].strftime("%e %b '%y"),  # type: ignore
-                returns.index.date[-1:][0].strftime("%e %b '%y"),  # type: ignore
-                _get_utils()._score_str(
-                    f"${round(returns.values[-1] - returns.values[0], 2):,}"
-                ),
-                _get_utils()._score_str(
-                    f"{round((returns.values[-1] / returns.values[0] - 1) * 100, 2):,}%"
-                ),
-            ),
-            fontsize=10,
-            color="gray",
-        )
+        start_date = returns.index.date[1:2][0].strftime("%e %b '%y")  # type: ignore
+        end_date = returns.index.date[-1:][0].strftime("%e %b '%y")  # type: ignore
+        if isinstance(returns, _pd.DataFrame):
+            ax.set_title(
+                f"\n{start_date} - {end_date}                ",
+                fontsize=10,
+                color="gray",
+            )
+        else:
+            start_val = float(returns.iloc[0])
+            end_val = float(returns.iloc[-1])
+            pnl_str = _get_utils()._score_str(f"${round(end_val - start_val, 2):,}")
+            pnl_pct_str = _get_utils()._score_str(
+                f"{round((end_val / start_val - 1) * 100, 2):,}%"
+            )
+            ax.set_title(
+                f"\n{start_date} - {end_date} ;  P&L: {pnl_str} ({pnl_pct_str})                ",
+                fontsize=10,
+                color="gray",
+            )
 
-    # Find and highlight maximum portfolio value
-    mx = returns.max()
-    returns_max = returns[returns == mx]
-    ix = returns_max[~_np.isnan(returns_max)].index[0]
-    returns_max = _np.where(returns.index == ix, mx, _np.nan)
+    line_lw = 1 if grayscale else lw
+    if isinstance(returns, _pd.DataFrame):
+        line_colors = ["black"] if grayscale else colors[1:]
+        for i, col in enumerate(returns.columns):
+            col_series = returns[col]
+            valid = col_series.dropna()
+            if not valid.empty:
+                mx = valid.max()
+                ix = valid.idxmax()
+                returns_max = _np.where(returns.index == ix, mx, _np.nan)
+                ax.plot(
+                    returns.index,
+                    returns_max,
+                    marker="o",
+                    lw=0,
+                    alpha=alpha,
+                    markersize=12,
+                    color=colors[0],
+                )
+            ax.plot(
+                returns.index,
+                col_series,
+                color=line_colors[i % len(line_colors)],
+                lw=line_lw,
+                label=col,
+            )
+        if len(returns.columns) > 0:
+            ax.legend(fontsize=11)
+    else:
+        # Find and highlight maximum portfolio value
+        valid = returns.dropna()
+        if not valid.empty:
+            mx = valid.max()
+            ix = valid.idxmax()
+            returns_max = _np.where(returns.index == ix, mx, _np.nan)
 
-    # Plot maximum value point as a marker
-    ax.plot(
-        returns.index,
-        returns_max,
-        marker="o",
-        lw=0,
-        alpha=alpha,
-        markersize=12,
-        color=colors[0],
-    )
+            # Plot maximum value point as a marker
+            ax.plot(
+                returns.index,
+                returns_max,
+                marker="o",
+                lw=0,
+                alpha=alpha,
+                markersize=12,
+                color=colors[0],
+            )
 
-    # Plot main earnings line
-    ax.plot(returns.index, returns, color=colors[1], lw=1 if grayscale else lw)
+        # Plot main earnings line
+        ax.plot(returns.index, returns, color=colors[1], lw=line_lw)
 
     # Set y-axis label showing starting balance
     ax.set_ylabel(
