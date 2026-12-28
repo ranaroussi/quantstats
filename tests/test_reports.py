@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from quantstats import reports
+from quantstats import reports, stats
 
 
 @pytest.fixture
@@ -173,6 +173,182 @@ class TestMetrics:
         result_with_rf = reports.metrics(sample_returns, rf=0.02, display=False)
         # Results should be different
         assert not result_no_rf.equals(result_with_rf)
+
+    @staticmethod
+    def _correlated_pair():
+        rng = np.random.default_rng(42)
+        dates = pd.bdate_range("2020-01-01", periods=300)
+        benchmark = pd.Series(
+            rng.normal(0.0004, 0.01, 300), index=dates, name="Benchmark"
+        )
+        strategy = pd.Series(
+            0.85 * benchmark.values + rng.normal(0.0002, 0.005, 300),
+            index=dates,
+            name="Strategy",
+        )
+        return strategy, benchmark
+
+    def test_metrics_corr_treynor_display_false_decimal(self):
+        """Correlation and Treynor Ratio return unscaled floats when display=False, as_pct=False."""
+        strategy, benchmark = self._correlated_pair()
+        expected_corr = round(benchmark.corr(strategy), 2)
+        expected_treynor = round(stats.treynor_ratio(strategy, benchmark, 252, 0.0), 2)
+
+        result = reports.metrics(
+            strategy,
+            benchmark=benchmark,
+            display=False,
+            mode="full",
+            prepare_returns=False,
+        )
+
+        corr_val = result.loc["Correlation", "Strategy"]
+        treynor_val = result.loc["Treynor Ratio", "Strategy"]
+        assert isinstance(corr_val, (int, float))
+        assert isinstance(treynor_val, (int, float))
+        assert corr_val == pytest.approx(expected_corr)
+        assert treynor_val == pytest.approx(expected_treynor)
+        assert result.loc["Correlation", "Benchmark"] == "-"
+        assert result.loc["Treynor Ratio", "Benchmark"] == "-"
+
+    def test_metrics_corr_treynor_display_false_as_pct(self):
+        """Correlation and Treynor Ratio return percent-scaled floats when display=False, as_pct=True."""
+        strategy, benchmark = self._correlated_pair()
+        expected_corr = round(benchmark.corr(strategy) * 100, 2)
+        expected_treynor = round(
+            stats.treynor_ratio(strategy, benchmark, 252, 0.0) * 100, 2
+        )
+
+        result = reports.metrics(
+            strategy,
+            benchmark=benchmark,
+            display=False,
+            mode="full",
+            as_pct=True,
+            prepare_returns=False,
+        )
+
+        corr_val = result.loc["Correlation", "Strategy"]
+        treynor_val = result.loc["Treynor Ratio", "Strategy"]
+        assert isinstance(corr_val, (int, float))
+        assert isinstance(treynor_val, (int, float))
+        assert corr_val == pytest.approx(expected_corr)
+        assert treynor_val == pytest.approx(expected_treynor)
+        assert result.loc["Correlation", "Benchmark"] == "-"
+        assert result.loc["Treynor Ratio", "Benchmark"] == "-"
+
+    def test_metrics_corr_treynor_display_true(self, capsys):
+        """Correlation and Treynor Ratio display percent-formatted strings when display=True."""
+        strategy, benchmark = self._correlated_pair()
+        expected_corr = f"{round(benchmark.corr(strategy) * 100, 2)}%"
+        expected_treynor = (
+            f"{round(stats.treynor_ratio(strategy, benchmark, 252, 0.0) * 100, 2)}%"
+        )
+
+        ret = reports.metrics(
+            strategy,
+            benchmark=benchmark,
+            display=True,
+            mode="full",
+            prepare_returns=False,
+        )
+        assert ret is None
+
+        lines = capsys.readouterr().out.splitlines()
+        corr_lines = [line for line in lines if line.startswith("Correlation")]
+        treynor_lines = [line for line in lines if line.startswith("Treynor Ratio")]
+        assert len(corr_lines) == 1
+        assert expected_corr in corr_lines[0]
+        assert len(treynor_lines) == 1
+        assert expected_treynor in treynor_lines[0]
+
+    def test_metrics_corr_treynor_internal_mode(self):
+        """Correlation and Treynor Ratio format percent strings in internal mode."""
+        strategy, benchmark = self._correlated_pair()
+        expected_corr = f"{round(benchmark.corr(strategy) * 100, 2)}%"
+        expected_treynor = (
+            f"{round(stats.treynor_ratio(strategy, benchmark, 252, 0.0) * 100, 2)}%"
+        )
+
+        result = reports.metrics(
+            strategy,
+            benchmark=benchmark,
+            display=False,
+            mode="full",
+            internal="True",
+            prepare_returns=False,
+        )
+
+        assert result.loc["Correlation", "Strategy"] == expected_corr
+        assert result.loc["Treynor Ratio", "Strategy"] == expected_treynor
+        assert result.loc["Correlation", "Benchmark"] == "-"
+        assert result.loc["Treynor Ratio", "Benchmark"] == "-"
+
+    def test_metrics_corr_treynor_dataframe_modes(self):
+        """Multi-column DataFrames follow the same numeric/string scaling for Correlation and Treynor Ratio."""
+        strategy, benchmark = self._correlated_pair()
+        other = pd.Series(
+            -0.5 * benchmark.values + 0.0005, index=benchmark.index, name="Other"
+        )
+        frame = pd.DataFrame({"S1": strategy, "S2": other})
+
+        decimal_res = reports.metrics(
+            frame,
+            benchmark=benchmark,
+            display=False,
+            mode="full",
+            prepare_returns=False,
+        )
+        pct_res = reports.metrics(
+            frame,
+            benchmark=benchmark,
+            display=False,
+            mode="full",
+            as_pct=True,
+            prepare_returns=False,
+        )
+        internal_res = reports.metrics(
+            frame,
+            benchmark=benchmark,
+            display=False,
+            mode="full",
+            internal="True",
+            prepare_returns=False,
+        )
+
+        for col in ("S1", "S2"):
+            raw_corr = benchmark.corr(frame[col])
+            raw_treynor = stats.treynor_ratio(frame[col], benchmark, 252, 0.0)
+
+            assert isinstance(decimal_res.loc["Correlation", col], (int, float))
+            assert isinstance(decimal_res.loc["Treynor Ratio", col], (int, float))
+            assert decimal_res.loc["Correlation", col] == pytest.approx(
+                round(raw_corr, 2)
+            )
+            assert decimal_res.loc["Treynor Ratio", col] == pytest.approx(
+                round(raw_treynor, 2)
+            )
+
+            assert isinstance(pct_res.loc["Correlation", col], (int, float))
+            assert isinstance(pct_res.loc["Treynor Ratio", col], (int, float))
+            assert pct_res.loc["Correlation", col] == pytest.approx(
+                round(raw_corr * 100, 2)
+            )
+            assert pct_res.loc["Treynor Ratio", col] == pytest.approx(
+                round(raw_treynor * 100, 2)
+            )
+
+            assert (
+                internal_res.loc["Correlation", col] == f"{round(raw_corr * 100, 2)}%"
+            )
+            assert (
+                internal_res.loc["Treynor Ratio", col]
+                == f"{round(raw_treynor * 100, 2)}%"
+            )
+
+        for res in (decimal_res, pct_res, internal_res):
+            assert res.loc["Correlation", "Benchmark"] == "-"
+            assert res.loc["Treynor Ratio", "Benchmark"] == "-"
 
 
 class TestMatchDates:
