@@ -155,7 +155,7 @@ def _print_parameters_table(
     if benchmark_title:
         print(f"{'Benchmark':<25}{benchmark_title.upper():>15}")
     print(f"{'Periods/Year':<25}{periods_per_year:>15}")
-    print(f"{'Risk-Free Rate':<25}{rf:>14.1%}")
+    print(f"{'Risk-Free Rate':<25}{_rf_scalar(rf):>14.1%}")
     print(f"{'Compounded':<25}{'Yes' if compounded else 'No':>15}")
     if benchmark_title:
         print(f"{'Match Dates':<25}{'Yes' if match_dates else 'No':>15}")
@@ -371,7 +371,7 @@ def html(
     if benchmark_title:
         params_parts.append(f"Benchmark: {benchmark_title.upper()}")
     params_parts.append(f"Periods/Year: {periods_per_year}")
-    params_parts.append(f"RF: {rf:.1%}")
+    params_parts.append(f"RF: {_rf_scalar(rf):.1%}")
 
     params_str = " &bull; ".join(params_parts)
     if params_str:

@@ -140,6 +140,23 @@ class TestHTMLReport:
             if os.path.exists(output_path):
                 os.remove(output_path)
 
+    def test_html_series_rf(self, sample_returns):
+        """Test time-varying Series risk-free rate formats its mean in parameters."""
+        rf_series = pd.Series(
+            np.linspace(0.01, 0.05, len(sample_returns)), index=sample_returns.index
+        )
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".html", delete=False) as f:
+            output_path = f.name
+
+        try:
+            reports.html(sample_returns, output=output_path, rf=rf_series)
+            with open(output_path) as f:
+                content = f.read()
+                assert "RF: 3.0%" in content
+        finally:
+            if os.path.exists(output_path):
+                os.remove(output_path)
+
 
 class TestMetrics:
     """Test metrics function."""
@@ -228,6 +245,38 @@ class TestParametersTable:
         assert "Benchmark" not in captured.out
         assert "252" in captured.out
         assert "No" in captured.out  # Compounded = No
+
+    def test_print_parameters_table_series_rf(self, capsys):
+        """Test parameters table formats a Series risk-free rate via its mean."""
+        rf_series = pd.Series(
+            [0.01, 0.03, 0.05], index=pd.date_range("2020-01-01", periods=3, freq="D")
+        )
+        reports._print_parameters_table(
+            benchmark_title="SPY",
+            periods_per_year=252,
+            rf=rf_series,
+            compounded=True,
+            match_dates=True,
+        )
+        captured = capsys.readouterr()
+        assert "Risk-Free Rate" in captured.out
+        assert "3.0%" in captured.out
+
+    def test_print_parameters_table_dataframe_rf(self, capsys):
+        """Test parameters table formats a DataFrame risk-free rate via its mean."""
+        rf_frame = pd.DataFrame(
+            {"rf": [0.02, 0.04]}, index=pd.date_range("2020-01-01", periods=2, freq="D")
+        )
+        reports._print_parameters_table(
+            benchmark_title=None,
+            periods_per_year=252,
+            rf=rf_frame,
+            compounded=True,
+            match_dates=True,
+        )
+        captured = capsys.readouterr()
+        assert "Risk-Free Rate" in captured.out
+        assert "3.0%" in captured.out
 
 
 class TestEdgeCases:
