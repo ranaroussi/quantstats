@@ -10,6 +10,7 @@ dependency versions. It handles deprecated functionality and version-specific ch
 
 import warnings
 from collections.abc import Callable
+from typing import overload
 
 import numpy as np
 import pandas as pd
@@ -224,24 +225,44 @@ def safe_concat(
     return pd.concat(objs, axis=axis, ignore_index=ignore_index, sort=sort, **kwargs)  # type: ignore[arg-type]
 
 
+@overload
 def safe_append(
     df: pd.DataFrame,
     other: pd.DataFrame | pd.Series,
     ignore_index: bool = False,
     sort: bool = False,
-) -> pd.DataFrame:
+) -> pd.DataFrame: ...
+
+
+@overload
+def safe_append(
+    df: pd.Series,
+    other: pd.Series,
+    ignore_index: bool = False,
+    sort: bool = False,
+) -> pd.Series: ...
+
+
+def safe_append(
+    df: pd.DataFrame | pd.Series,
+    other: pd.DataFrame | pd.Series,
+    ignore_index: bool = False,
+    sort: bool = False,
+) -> pd.DataFrame | pd.Series:
     """
     Safe append operation using pd.concat.
 
-    DataFrame.append() was removed in pandas 2.0.0. This function provides
-    a unified interface using pd.concat.
+    DataFrame.append() and Series.append() were removed in pandas 2.0.0.
+    This function provides a unified interface using pd.concat.
 
     Parameters
     ----------
-    df : pd.DataFrame
-        The DataFrame to append to (base DataFrame)
+    df : pd.DataFrame or pd.Series
+        The DataFrame or Series to append to (base object)
     other : pd.DataFrame or pd.Series
-        The data to append to the base DataFrame
+        The data to append. When appending a Series to a DataFrame, the
+        Series is transposed into a single-row DataFrame (preserving its
+        name as the row index when ``ignore_index=False``).
     ignore_index : bool, default False
         Whether to ignore the index and create a new default integer index
     sort : bool, default False
@@ -249,23 +270,22 @@ def safe_append(
 
     Returns
     -------
-    pd.DataFrame
-        The result of the append operation
+    pd.DataFrame or pd.Series
+        The result of the append operation (a DataFrame when ``df`` is a
+        DataFrame, or a Series when appending a Series to a Series)
 
     Examples
     --------
     >>> safe_append(df, new_row)  # Append a new row
     >>> safe_append(df, other_df, ignore_index=True)  # Append and reset index
     """
-    # Use concat (append was removed in pandas 2.0)
-    result = safe_concat([df, other], ignore_index=ignore_index, sort=sort)
-    # Ensure we return a DataFrame
-    if isinstance(result, pd.DataFrame):
-        return result
-    elif isinstance(result, pd.Series):
-        return pd.DataFrame([result])
-    else:
-        return pd.DataFrame(result)
+    # Use concat (append was removed in pandas 2.0).
+    # When appending a Series to a DataFrame, transpose it into a 1-row
+    # DataFrame so pd.concat appends a row instead of a new column named 0.
+    if isinstance(df, pd.DataFrame) and isinstance(other, pd.Series):
+        other = other.to_frame().T
+
+    return safe_concat([df, other], ignore_index=ignore_index, sort=sort)
 
 
 def safe_frequency_conversion(
