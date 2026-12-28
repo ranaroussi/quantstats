@@ -930,3 +930,109 @@ class TestConditionalValueAtRisk:
 
         assert list(result.index) == ["a", "b"]
         assert result["b"] == pytest.approx(result["a"] * 2, rel=1e-9)
+
+
+class TestRSquaredDataFrame:
+    """
+    r_squared() passed returns straight into _paired_observations(), which
+    builds a 2-column DataFrame from 1-D inputs and raised ValueError whenever
+    returns was a DataFrame.
+    """
+
+    @staticmethod
+    def _sample_frame_and_benchmark():
+        rng = np.random.RandomState(42)
+        idx = pd.date_range("2023-01-02", periods=60, freq="B")
+        bench = pd.Series(rng.normal(0.0005, 0.01, len(idx)), index=idx, name="Bench")
+        frame = pd.DataFrame(
+            {
+                "HighBeta": bench * 1.3 + rng.normal(0, 0.002, len(idx)),
+                "Inverse": -bench * 0.7 + rng.normal(0, 0.004, len(idx)),
+                "Noise": rng.normal(0.0002, 0.012, len(idx)),
+            },
+            index=idx,
+        )
+        return frame, bench
+
+    def test_multi_column_dataframe_matches_series_per_column(self):
+        frame, bench = self._sample_frame_and_benchmark()
+
+        result = stats.r_squared(frame, bench)
+
+        assert isinstance(result, pd.Series)
+        assert list(result.index) == list(frame.columns)
+        for col in frame.columns:
+            assert result[col] == pytest.approx(stats.r_squared(frame[col], bench))
+        pd.testing.assert_series_equal(stats.r2(frame, bench), result)
+
+    def test_single_column_dataframe_returns_series_matching_series(self):
+        frame, bench = self._sample_frame_and_benchmark()
+        single = frame[["HighBeta"]]
+
+        result = stats.r_squared(single, bench)
+
+        assert isinstance(result, pd.Series)
+        assert list(result.index) == ["HighBeta"]
+        assert result["HighBeta"] == pytest.approx(
+            stats.r_squared(frame["HighBeta"], bench)
+        )
+
+    def test_dataframe_gaps_do_not_contaminate_other_columns(self):
+        frame, bench = self._sample_frame_and_benchmark()
+        gapped = frame.copy()
+        gapped.iloc[10:20, 0] = np.nan
+        gapped.iloc[30:35, 1] = np.nan
+
+        result = stats.r_squared(gapped, bench)
+
+        for col in gapped.columns:
+            assert result[col] == pytest.approx(stats.r_squared(gapped[col], bench))
+
+    def test_dataframe_prepare_returns_true_and_false(self):
+        frame, bench = self._sample_frame_and_benchmark()
+        prices = (1 + frame).cumprod() * 100.0
+
+        from_prices = stats.r_squared(prices, bench, prepare_returns=True)
+        raw_returns = stats.r_squared(frame, bench, prepare_returns=False)
+
+        for col in frame.columns:
+            assert from_prices[col] == pytest.approx(
+                stats.r_squared(prices[col], bench, prepare_returns=True)
+            )
+            assert raw_returns[col] == pytest.approx(
+                stats.r_squared(frame[col], bench, prepare_returns=False)
+            )
+
+    def test_dataframe_preserves_non_string_and_empty_columns(self):
+        frame, bench = self._sample_frame_and_benchmark()
+        numeric_cols = frame.copy()
+        numeric_cols.columns = [0, 1, 2]
+
+        result = stats.r_squared(numeric_cols, bench)
+
+        assert list(result.index) == [0, 1, 2]
+        for col in numeric_cols.columns:
+            assert result[col] == pytest.approx(
+                stats.r_squared(numeric_cols[col], bench)
+            )
+
+        empty = pd.DataFrame(index=frame.index)
+        empty_result = stats.r_squared(empty, bench)
+        assert isinstance(empty_result, pd.Series)
+        assert len(empty_result) == 0
+
+    def test_dataframe_duplicate_column_names(self):
+        frame, bench = self._sample_frame_and_benchmark()
+        dup = pd.concat([frame["HighBeta"], frame["Noise"]], axis=1)
+        dup.columns = ["dup", "dup"]
+
+        result = stats.r_squared(dup, bench, prepare_returns=False)
+
+        assert isinstance(result, pd.Series)
+        assert list(result.index) == ["dup", "dup"]
+        assert result.iloc[0] == pytest.approx(
+            stats.r_squared(frame["HighBeta"], bench, prepare_returns=False)
+        )
+        assert result.iloc[1] == pytest.approx(
+            stats.r_squared(frame["Noise"], bench, prepare_returns=False)
+        )
