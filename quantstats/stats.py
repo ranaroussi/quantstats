@@ -3369,11 +3369,15 @@ def drawdown_details(drawdown):
         # Build detailed statistics for each drawdown period
         data = []
         for i, _ in enumerate(starts):
-            # Extract drawdown for this period
-            dd = drawdown[starts[i] : ends[i]]
+            # Extract drawdown for this period using label-based inclusive slicing
+            dd = drawdown.loc[starts[i] : ends[i]]
 
             # Calculate 99% drawdown (excluding outliers)
             clean_dd = -remove_outliers(-dd, 0.99)
+
+            # Calculate duration for datetime or integer/RangeIndex indices
+            diff = ends[i] - starts[i]
+            duration = diff.days + 1 if hasattr(diff, "days") else int(diff) + 1
 
             # Compile statistics for this drawdown period
             data.append(
@@ -3381,7 +3385,7 @@ def drawdown_details(drawdown):
                     starts[i],  # Start date
                     dd.idxmin(),  # Valley date (max drawdown)
                     ends[i],  # End date
-                    (ends[i] - starts[i]).days + 1,  # Duration in days
+                    duration,  # Duration in days / periods
                     dd.min() * 100,  # Max drawdown %
                     clean_dd.min() * 100,  # 99% max drawdown %
                 )
@@ -3405,10 +3409,10 @@ def drawdown_details(drawdown):
         df["max drawdown"] = df["max drawdown"].astype(float)
         df["99% max drawdown"] = df["99% max drawdown"].astype(float)
 
-        # Format dates as strings
-        df["start"] = df["start"].dt.strftime("%Y-%m-%d")
-        df["end"] = df["end"].dt.strftime("%Y-%m-%d")
-        df["valley"] = df["valley"].dt.strftime("%Y-%m-%d")
+        # Format dates as strings only for datetime columns
+        for col in ("start", "end", "valley"):
+            if _pd.api.types.is_datetime64_any_dtype(df[col]):
+                df[col] = df[col].dt.strftime("%Y-%m-%d")
 
         return df
 

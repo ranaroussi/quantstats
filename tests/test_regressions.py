@@ -930,3 +930,107 @@ class TestConditionalValueAtRisk:
 
         assert list(result.index) == ["a", "b"]
         assert result["b"] == pytest.approx(result["a"] * 2, rel=1e-9)
+
+
+class TestDrawdownDetailsRangeIndex:
+    """
+    drawdown_details() used positional slicing drawdown[start:end] on integer
+    RangeIndex (dropping the inclusive endpoint and failing on 1-period
+    drawdowns) and unconditionally accessed .days and .dt.strftime.
+    """
+
+    def test_single_period_drawdown_on_range_index(self):
+        dd = pd.Series([0.0, -0.05, 0.0, 0.0])
+
+        result = stats.drawdown_details(dd)
+
+        assert len(result) == 1
+        assert result.loc[0, "start"] == 1
+        assert result.loc[0, "valley"] == 1
+        assert result.loc[0, "end"] == 1
+        assert result.loc[0, "days"] == 1
+        assert result.loc[0, "max drawdown"] == pytest.approx(-5.0)
+
+    def test_trailing_single_period_drawdown_on_range_index(self):
+        dd = pd.Series([0.0, 0.0, -0.07])
+
+        result = stats.drawdown_details(dd)
+
+        assert len(result) == 1
+        assert result.loc[0, "start"] == 2
+        assert result.loc[0, "valley"] == 2
+        assert result.loc[0, "end"] == 2
+        assert result.loc[0, "days"] == 1
+        assert result.loc[0, "max drawdown"] == pytest.approx(-7.0)
+
+    def test_multi_period_drawdowns_include_endpoint_on_range_index(self):
+        # Period 0: indices 1..3 (valley at 2)
+        # Period 1: indices 5..6 (valley at endpoint 6)
+        # Period 2: indices 8..9 (unrecovered drawdown ending at series end)
+        dd = pd.Series([0.0, -0.02, -0.10, -0.04, 0.0, -0.03, -0.15, 0.0, -0.06, -0.08])
+
+        result = stats.drawdown_details(dd)
+
+        assert list(result["start"]) == [1, 5, 8]
+        assert list(result["valley"]) == [2, 6, 9]
+        assert list(result["end"]) == [3, 6, 9]
+        assert list(result["days"]) == [3, 2, 2]
+        np.testing.assert_allclose(result["max drawdown"].values, [-10.0, -15.0, -8.0])
+        np.testing.assert_allclose(
+            result["99% max drawdown"].values, [-4.0, -3.0, -6.0]
+        )
+
+    def test_non_zero_based_range_index_uses_label_slicing(self):
+        dd = pd.Series([0.0, -0.05, -0.12, 0.0], index=pd.RangeIndex(start=10, stop=14))
+
+        result = stats.drawdown_details(dd)
+
+        assert len(result) == 1
+        assert result.loc[0, "start"] == 11
+        assert result.loc[0, "valley"] == 12
+        assert result.loc[0, "end"] == 12
+        assert result.loc[0, "days"] == 2
+        assert result.loc[0, "max drawdown"] == pytest.approx(-12.0)
+
+    def test_dataframe_with_range_index(self):
+        frame = pd.DataFrame(
+            {
+                "one_period": [0.0, -0.05, 0.0, 0.0, 0.0],
+                "multi_period": [0.0, -0.05, -0.10, -0.03, 0.0],
+            }
+        )
+
+        result = stats.drawdown_details(frame)
+
+        assert result[("one_period", "start")].iloc[0] == 1
+        assert result[("one_period", "valley")].iloc[0] == 1
+        assert result[("one_period", "end")].iloc[0] == 1
+        assert result[("one_period", "days")].iloc[0] == 1
+        assert result[("one_period", "max drawdown")].iloc[0] == pytest.approx(-5.0)
+
+        assert result[("multi_period", "start")].iloc[0] == 1
+        assert result[("multi_period", "valley")].iloc[0] == 2
+        assert result[("multi_period", "end")].iloc[0] == 3
+        assert result[("multi_period", "days")].iloc[0] == 3
+        assert result[("multi_period", "max drawdown")].iloc[0] == pytest.approx(-10.0)
+
+    @pytest.mark.parametrize("tz", [None, "UTC"])
+    def test_datetime_index_parity(self, tz):
+        values = [0.0, -0.05, 0.0, -0.02, -0.10, -0.04, 0.0]
+        dt_index = pd.date_range("2024-01-01", periods=len(values), freq="D", tz=tz)
+
+        dt_result = stats.drawdown_details(pd.Series(values, index=dt_index))
+        range_result = stats.drawdown_details(pd.Series(values))
+
+        assert list(dt_result["start"]) == ["2024-01-02", "2024-01-04"]
+        assert list(dt_result["valley"]) == ["2024-01-02", "2024-01-05"]
+        assert list(dt_result["end"]) == ["2024-01-02", "2024-01-06"]
+        assert list(dt_result["days"]) == list(range_result["days"])
+        np.testing.assert_allclose(
+            dt_result["max drawdown"].values, range_result["max drawdown"].values
+        )
+        np.testing.assert_allclose(
+            dt_result["99% max drawdown"].values,
+            range_result["99% max drawdown"].values,
+            equal_nan=True,
+        )
