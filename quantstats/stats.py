@@ -2705,6 +2705,13 @@ def max_drawdown(prices: Returns) -> float:
     if len(prices) == 0:
         return 0.0
 
+    # Convert non-datetime indices on the internal copy so phantom-date
+    # arithmetic works without mutating the caller's object.
+    if not isinstance(prices.index, (_pd.DatetimeIndex, _pd.RangeIndex)):
+        prices.index = _pd.to_datetime(prices.index)
+        if hasattr(prices.index, "tz") and prices.index.tz is not None:
+            prices = prices.tz_convert("UTC").tz_localize(None)
+
     # Handle edge case: if first value represents a loss from baseline
     # Add a phantom baseline value to ensure proper drawdown calculation
     try:
@@ -2755,6 +2762,13 @@ def to_drawdown_series(returns):
 
     if len(prices) == 0:
         return _pd.Series([], dtype=float, index=returns.index)
+
+    # Convert non-datetime indices on the internal copy so phantom-date
+    # arithmetic works without mutating the caller's object.
+    if not isinstance(prices.index, (_pd.DatetimeIndex, _pd.RangeIndex)):
+        prices.index = _pd.to_datetime(prices.index)
+        if hasattr(prices.index, "tz") and prices.index.tz is not None:
+            prices = prices.tz_convert("UTC").tz_localize(None)
 
     # Handle edge case: if first value represents a loss from baseline
     # Add a phantom baseline value to ensure proper drawdown calculation
