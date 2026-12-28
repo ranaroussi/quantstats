@@ -781,6 +781,146 @@ class TestFrequencyAliasCompatibility:
     def test_gain_to_pain_ratio_accepts_a_resolution(self, daily_returns):
         assert stats.gain_to_pain_ratio(daily_returns, resolution="ME") is not None
 
+    @pytest.mark.parametrize(
+        "freq",
+        [
+            "1M",
+            "2M",
+            "1ME",
+            "2Q",
+            "2QE",
+            "1A",
+            "2Y",
+            "2YE",
+            "2SM",
+            "2SME",
+            "BM",
+            "BME",
+            "2BM",
+            "2BME",
+            "CBM",
+            "CBME",
+            "BQ",
+            "BQE",
+            "2BQ",
+            "2BQE",
+            "BA",
+            "BY",
+            "BYE",
+            "2BY",
+            "2BYE",
+            "Q-DEC",
+            "2Q-MAR",
+            "QE-DEC",
+            "2QE-MAR",
+            "BQ-SEP",
+            "2BQE-JUN",
+            "A-DEC",
+            "Y-DEC",
+            "2YE-JUN",
+            "BA-DEC",
+            "BY-DEC",
+            "2BYE-MAR",
+            "SM-15",
+            "2SME-15",
+        ],
+    )
+    def test_safe_resample_accepts_multiplied_business_and_anchored_aliases(
+        self, freq, daily_returns
+    ):
+        result = safe_resample(daily_returns, freq, "sum")
+
+        assert len(result) > 0
+
+    @pytest.mark.parametrize(
+        ("freq", "expected_explicit", "expected_legacy"),
+        [
+            ("1M", "1ME", "1M"),
+            ("1ME", "1ME", "1M"),
+            ("2Q", "2QE", "2Q"),
+            ("2QE", "2QE", "2Q"),
+            ("BM", "BME", "BM"),
+            ("BME", "BME", "BM"),
+            ("2BM", "2BME", "2BM"),
+            ("2BME", "2BME", "2BM"),
+            ("CBM", "CBME", "CBM"),
+            ("CBME", "CBME", "CBM"),
+            ("BQ", "BQE", "BQ"),
+            ("BQE", "BQE", "BQ"),
+            ("2BQ", "2BQE", "2BQ"),
+            ("BA", "BYE", "BA"),
+            ("BY", "BYE", "BY"),
+            ("BYE", "BYE", "BY"),
+            ("2BY", "2BYE", "2BY"),
+            ("2BYE", "2BYE", "2BY"),
+            ("2SM", "2SME", "2SM"),
+            ("2SME", "2SME", "2SM"),
+            ("Q-DEC", "QE-DEC", "Q-DEC"),
+            ("2Q-MAR", "2QE-MAR", "2Q-MAR"),
+            ("2QE-MAR", "2QE-MAR", "2Q-MAR"),
+            ("BQ-JUN", "BQE-JUN", "BQ-JUN"),
+            ("BQE-JUN", "BQE-JUN", "BQ-JUN"),
+            ("A-DEC", "YE-DEC", "A-DEC"),
+            ("Y-DEC", "YE-DEC", "A-DEC"),
+            ("YE-DEC", "YE-DEC", "A-DEC"),
+            ("2YE-MAR", "2YE-MAR", "2A-MAR"),
+            ("BA-DEC", "BYE-DEC", "BA-DEC"),
+            ("BY-DEC", "BYE-DEC", "BA-DEC"),
+            ("BYE-DEC", "BYE-DEC", "BA-DEC"),
+            ("2BYE-MAR", "2BYE-MAR", "2BA-MAR"),
+            ("SM-15", "SME-15", "SM-15"),
+            ("2SME-15", "2SME-15", "2SM-15"),
+        ],
+    )
+    def test_get_frequency_alias_translates_both_pandas_versions(
+        self, monkeypatch, freq, expected_explicit, expected_legacy
+    ):
+        from quantstats import _compat
+
+        monkeypatch.setattr(_compat, "_HAS_EXPLICIT_ALIASES", True)
+        assert get_frequency_alias(freq) == expected_explicit
+
+        monkeypatch.setattr(_compat, "_HAS_EXPLICIT_ALIASES", False)
+        assert get_frequency_alias(freq) == expected_legacy
+
+    @pytest.mark.parametrize(
+        "freq",
+        [
+            "D",
+            "5D",
+            "B",
+            "2B",
+            "W",
+            "W-MON",
+            "2W-FRI",
+            "MS",
+            "1MS",
+            "BMS",
+            "QS",
+            "BQS",
+            "YS",
+            "BYS",
+            "SMS",
+            "15min",
+            "1h",
+            "1s",
+            "100ms",
+            "M-DEC",
+        ],
+    )
+    def test_get_frequency_alias_preserves_unrelated_aliases(self, monkeypatch, freq):
+        from quantstats import _compat
+
+        monkeypatch.setattr(_compat, "_HAS_EXPLICIT_ALIASES", True)
+        assert get_frequency_alias(freq) == freq
+
+        monkeypatch.setattr(_compat, "_HAS_EXPLICIT_ALIASES", False)
+        assert get_frequency_alias(freq) == freq
+
+    def test_get_frequency_alias_passes_through_date_offset(self):
+        offset = pd.offsets.MonthEnd()
+        assert get_frequency_alias(offset) is offset
+
 
 class TestRollingRiskFreeDeannualization:
     """

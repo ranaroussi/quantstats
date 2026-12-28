@@ -8,6 +8,7 @@ and numpy, ensuring that quantstats functions work consistently across various
 dependency versions. It handles deprecated functionality and version-specific changes.
 """
 
+import re
 import warnings
 from collections.abc import Callable
 
@@ -22,36 +23,91 @@ NUMPY_VERSION = version.parse(np.__version__)
 
 # Frequency alias mapping for pandas compatibility
 # Starting from pandas 2.2.0, frequency aliases changed to be more explicit
-# M -> ME (Month End), Q -> QE (Quarter End), A/Y -> YE (Year End)
+# M -> ME (Month End), BM -> BME (Business Month End), Q -> QE (Quarter End),
+# BQ -> BQE (Business Quarter End), A/Y -> YE (Year End),
+# BA/BY -> BYE (Business Year End), SM -> SME (Semi-Month End)
 _HAS_EXPLICIT_ALIASES = version.parse("2.2.0") <= PANDAS_VERSION
 
-FREQUENCY_ALIASES = {
-    "M": "ME" if _HAS_EXPLICIT_ALIASES else "M",
-    "Q": "QE" if _HAS_EXPLICIT_ALIASES else "Q",
-    "A": "YE" if _HAS_EXPLICIT_ALIASES else "A",
-    "Y": "YE" if _HAS_EXPLICIT_ALIASES else "Y",
-    "SM": "SME" if _HAS_EXPLICIT_ALIASES else "SM",
-    # The mapping also has to work in the other direction. Most of the
-    # codebase spells these the pandas 2.2 way already, and passing "ME" to a
-    # pandas older than 2.2 raises "Invalid frequency: ME".
-    "ME": "ME" if _HAS_EXPLICIT_ALIASES else "M",
-    "QE": "QE" if _HAS_EXPLICIT_ALIASES else "Q",
-    "YE": "YE" if _HAS_EXPLICIT_ALIASES else "Y",
-    "SME": "SME" if _HAS_EXPLICIT_ALIASES else "SM",
+_EXPLICIT_FREQUENCY_ALIASES: dict[str, str] = {
+    "M": "ME",
+    "BM": "BME",
+    "CBM": "CBME",
+    "Q": "QE",
+    "BQ": "BQE",
+    "A": "YE",
+    "Y": "YE",
+    "BA": "BYE",
+    "BY": "BYE",
+    "SM": "SME",
+    "ME": "ME",
+    "BME": "BME",
+    "CBME": "CBME",
+    "QE": "QE",
+    "BQE": "BQE",
+    "YE": "YE",
+    "BYE": "BYE",
+    "SME": "SME",
 }
+
+# The mapping also has to work in the other direction. Most of the
+# codebase spells these the pandas 2.2 way already, and passing "ME" to a
+# pandas older than 2.2 raises "Invalid frequency: ME".
+_LEGACY_FREQUENCY_ALIASES: dict[str, str] = {
+    "M": "M",
+    "BM": "BM",
+    "CBM": "CBM",
+    "Q": "Q",
+    "BQ": "BQ",
+    "A": "A",
+    "Y": "Y",
+    "BA": "BA",
+    "BY": "BY",
+    "SM": "SM",
+    "ME": "M",
+    "BME": "BM",
+    "CBME": "CBM",
+    "QE": "Q",
+    "BQE": "BQ",
+    "YE": "Y",
+    "BYE": "BY",
+    "SME": "SM",
+}
+
+# In pandas < 2.2, anchored year-end and business-year-end offsets use the
+# canonical "A" / "BA" prefixes ("Y" and "BY" are bare aliases only).
+_LEGACY_ANCHORED_OVERRIDES: dict[str, str] = {
+    "Y": "A",
+    "YE": "A",
+    "BY": "BA",
+    "BYE": "BA",
+}
+
+FREQUENCY_ALIASES: dict[str, str] = dict(
+    _EXPLICIT_FREQUENCY_ALIASES if _HAS_EXPLICIT_ALIASES else _LEGACY_FREQUENCY_ALIASES
+)
+
+_MONTH_ANCHORS = "JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC"
+_FREQ_ALIAS_RE = re.compile(
+    rf"^(?P<prefix>[+-]?\d+)?(?:"
+    rf"(?P<month_base>CBME|CBM|BME|BM|ME|M)"
+    rf"|(?P<anchored_base>BQE|BYE|BQ|BA|BY|QE|YE|Q|A|Y)(?P<month_anchor>-(?:{_MONTH_ANCHORS}))?"
+    rf"|(?P<semi_base>SME|SM)(?P<day_anchor>-\d+)?"
+    rf")$"
+)
 
 
 def get_frequency_alias(freq: str) -> str:
     """
     Get the correct frequency alias for current pandas version.
 
-    This function maps old frequency strings to their new equivalents in
-    pandas 2.2.0+, ensuring backward compatibility across pandas versions.
+    This function maps frequency strings (including optional numeric prefixes,
+    business-end aliases, and anchored variants) between legacy pandas (< 2.2)
+    and explicit pandas (>= 2.2) conventions.
 
     Parameters
     ----------
     freq : str
-        The frequency string (e.g., 'M', 'Q', 'A', 'Y')
+        The frequency string (e.g., 'M', '1M', '2Q', 'BM', 'BY', 'Q-DEC')
 
     Returns
     -------
@@ -61,10 +117,34 @@ def get_frequency_alias(freq: str) -> str:
     Examples
     --------
     >>> get_frequency_alias('M')  # Returns 'ME' in pandas 2.2.0+, 'M' in older versions
+    >>> get_frequency_alias('2Q')  # Returns '2QE' in pandas 2.2.0+, '2Q' in older versions
     >>> get_frequency_alias('D')  # Returns 'D' (unchanged)
     """
-    # Look up the frequency in our mapping, return original if not found
-    return FREQUENCY_ALIASES.get(freq, freq)
+    if not isinstance(freq, str):
+        return freq
+
+    match = _FREQ_ALIAS_RE.match(freq.strip())
+    if match is None:
+        return freq
+
+    prefix = match.group("prefix") or ""
+    base = (
+        match.group("month_base")
+        or match.group("anchored_base")
+        or match.group("semi_base")
+    )
+    if base is None:
+        return freq
+    anchor = match.group("month_anchor") or match.group("day_anchor") or ""
+
+    if _HAS_EXPLICIT_ALIASES:
+        mapped = _EXPLICIT_FREQUENCY_ALIASES[base]
+    elif anchor and base in _LEGACY_ANCHORED_OVERRIDES:
+        mapped = _LEGACY_ANCHORED_OVERRIDES[base]
+    else:
+        mapped = _LEGACY_FREQUENCY_ALIASES[base]
+
+    return f"{prefix}{mapped}{anchor}"
 
 
 def normalize_timezone(data: pd.Series | pd.DataFrame) -> pd.Series | pd.DataFrame:
