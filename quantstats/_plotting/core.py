@@ -1659,6 +1659,7 @@ def plot_table(
     # Set column names if provided
     if columns is not None:
         try:
+            tbl = tbl.copy()
             tbl.columns = columns
         except (ValueError, AttributeError, TypeError, RuntimeError):
             pass
@@ -1700,7 +1701,7 @@ def plot_table(
             cell.set_edgecolor("black")
             cell.set_facecolor("black")
             cell.set_linewidth(2)
-            cell.set_text_props(weight="bold", color="black")
+            cell.set_text_props(weight="bold", color="white")
         # First column styling for vertical orientation
         elif col == 0 and "vertical" in orient:
             cell.set_edgecolor("#dddddd")
