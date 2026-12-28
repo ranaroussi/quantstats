@@ -192,3 +192,57 @@ class TestMonteCarloEdgeCases:
 
         # Terminal values should all be negative
         assert (mc.data.iloc[-1] < 0).all()
+
+    @pytest.mark.parametrize(
+        "invalid_sims",
+        [0, -1, -10, False, True, np.bool_(True), 1.5, 10.0, None, "10"],
+    )
+    def test_invalid_sims_raises_value_error(self, sample_returns, invalid_sims):
+        """run_montecarlo rejects non-integer, bool, and < 1 sims with ValueError."""
+        with pytest.raises(ValueError, match="sims must be an integer >= 1"):
+            run_montecarlo(sample_returns, sims=invalid_sims, seed=42)
+
+    @pytest.mark.parametrize("invalid_sims", [0, -5, False, True])
+    def test_stats_montecarlo_invalid_sims_raises_value_error(
+        self, sample_returns, invalid_sims
+    ):
+        """stats.montecarlo and wrappers reject invalid sims with ValueError."""
+        with pytest.raises(ValueError, match="sims must be an integer >= 1"):
+            stats.montecarlo(sample_returns, sims=invalid_sims, seed=42)
+
+    def test_numpy_integer_sims_accepted(self, sample_returns):
+        """NumPy integer scalars >= 1 are valid simulation counts."""
+        mc = run_montecarlo(sample_returns, sims=np.int64(5), seed=42)
+
+        assert mc.data.shape[1] == 5
+
+    @pytest.mark.parametrize(
+        "empty_returns",
+        [
+            pd.Series([], dtype=float),
+            pd.Series([np.nan, np.nan]),
+        ],
+    )
+    def test_empty_or_all_nan_returns_raises_value_error(self, empty_returns):
+        """run_montecarlo rejects empty or all-NaN returns with ValueError."""
+        with pytest.raises(
+            ValueError, match="returns must contain at least one non-NaN value"
+        ):
+            run_montecarlo(empty_returns, sims=10, seed=42)
+
+    def test_empty_returns_single_sim_raises_value_error(self):
+        """Empty returns raises immediately even for sims=1 (previously 0-row DF)."""
+        with pytest.raises(
+            ValueError, match="returns must contain at least one non-NaN value"
+        ):
+            run_montecarlo(pd.Series([], dtype=float), sims=1, seed=42)
+
+    def test_stats_montecarlo_single_price_raises_value_error(self):
+        """Single price yields 0 returns after _prepare_returns and raises ValueError."""
+        single_price = pd.Series(
+            [100.0], index=pd.date_range("2020-01-01", periods=1, freq="D")
+        )
+        with pytest.raises(
+            ValueError, match="returns must contain at least one non-NaN value"
+        ):
+            stats.montecarlo(single_price, sims=10, seed=42)
