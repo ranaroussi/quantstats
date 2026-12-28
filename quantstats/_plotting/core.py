@@ -511,7 +511,13 @@ def plot_timeseries(
     elif isinstance(returns, _pd.DataFrame):
         # Plot each column in the DataFrame
         for i, col in enumerate(returns.columns):
-            ax.plot(returns[col], lw=lw, label=col, alpha=alpha, color=colors[i + 1])
+            ax.plot(
+                returns[col],
+                lw=lw,
+                label=col,
+                alpha=alpha,
+                color=colors[(i + 1) % len(colors)],
+            )
 
     # Add fill under the line if requested
     if fill:
@@ -520,7 +526,11 @@ def plot_timeseries(
         elif isinstance(returns, _pd.DataFrame):
             for i, col in enumerate(returns.columns):
                 ax.fill_between(
-                    returns[col].index, 0, returns[col], color=colors[i + 1], alpha=0.25
+                    returns[col].index,
+                    0,
+                    returns[col],
+                    color=colors[(i + 1) % len(colors)],
+                    alpha=0.25,
                 )
 
     # rotate and align the tick labels so they look better
@@ -952,7 +962,7 @@ def plot_rolling_stats(
             col_names = ["Benchmark", returns_label]
             df = df[list(_pd.core.common.flatten(col_names))].dropna()
             for i, col in enumerate(returns_label):
-                ax.plot(df[col], lw=lw, label=col, color=colors[i + 1])
+                ax.plot(df[col], lw=lw, label=col, color=colors[(i + 1) % len(colors)])
         # Plot benchmark line
         ax.plot(
             df["Benchmark"], lw=lw, label=benchmark.name, color=colors[0], alpha=0.8
@@ -967,7 +977,7 @@ def plot_rolling_stats(
         elif isinstance(returns, _pd.DataFrame):
             df = df[returns_label].dropna()
             for i, col in enumerate(returns_label):
-                ax.plot(df[col], lw=lw, label=col, color=colors[i + 1])
+                ax.plot(df[col], lw=lw, label=col, color=colors[(i + 1) % len(colors)])
 
     # rotate and align the tick labels so they look better
     fig.autofmt_xdate()
@@ -1157,7 +1167,12 @@ def plot_rolling_beta(
             for col in returns.columns
         }
         for name, b in beta.items():
-            ax.plot(b, lw=lw, label=name + " " + f"({window1_label})", color=colors[i])
+            ax.plot(
+                b,
+                lw=lw,
+                label=name + " " + f"({window1_label})",
+                color=colors[i % len(colors)],
+            )
             i += 1
 
     # Calculate and plot secondary beta window if provided
@@ -1186,7 +1201,7 @@ def plot_rolling_beta(
                     ls="--",
                     label=name + " " + f"({window2_label})",
                     alpha=0.5,
-                    color=colors[i],
+                    color=colors[i % len(colors)],
                 )
                 i += 1
 

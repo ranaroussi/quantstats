@@ -5,11 +5,17 @@ Tests for quantstats.plots module
 import os
 import tempfile
 
+import matplotlib
+
+matplotlib.use("Agg")
+
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import pytest
 
 from quantstats import plots
+from quantstats._plotting import core as plot_core
 
 
 @pytest.fixture
@@ -155,3 +161,115 @@ class TestPlotOptions:
         """Test plot without subtitle."""
         fig = plots.returns(sample_returns, subtitle=False, show=False)
         assert fig is not None
+
+
+class TestMultiColumnPaletteCycling:
+    """Regression tests for DataFrames exceeding the 10-color palette size."""
+
+    @pytest.fixture
+    def wide_returns(self):
+        rng = np.random.default_rng(42)
+        dates = pd.date_range("2020-01-01", periods=300, freq="D")
+        return pd.DataFrame(
+            rng.normal(0.0005, 0.01, size=(300, 12)),
+            index=dates,
+            columns=[f"Strategy_{i}" for i in range(12)],
+        )
+
+    @pytest.fixture
+    def wide_benchmark(self):
+        rng = np.random.default_rng(99)
+        dates = pd.date_range("2020-01-01", periods=300, freq="D")
+        return pd.Series(
+            rng.normal(0.0003, 0.01, size=300),
+            index=dates,
+            name="Benchmark",
+        )
+
+    @pytest.mark.parametrize("grayscale", [False, True])
+    @pytest.mark.parametrize("fill", [False, True])
+    def test_plot_timeseries_cycles_palette_for_12_columns(
+        self, wide_returns, wide_benchmark, grayscale, fill
+    ):
+        """plot_timeseries wraps colors via modulo instead of raising IndexError."""
+        fig = plot_core.plot_timeseries(
+            wide_returns,
+            benchmark=wide_benchmark,
+            fill=fill,
+            grayscale=grayscale,
+            show=False,
+        )
+        assert fig is not None
+        expected_palette = (
+            plot_core._GRAYSCALE_COLORS if grayscale else plot_core._FLATUI_COLORS
+        )
+        ax = fig.axes[0]
+        # Line 0 is benchmark, lines 1..12 are the 12 strategy columns
+        strategy_lines = ax.get_lines()[1:13]
+        assert len(strategy_lines) == 12
+        for i, line in enumerate(strategy_lines):
+            assert line.get_color() == expected_palette[(i + 1) % len(expected_palette)]
+        plt.close(fig)
+
+    @pytest.mark.parametrize("with_benchmark", [False, True])
+    @pytest.mark.parametrize("grayscale", [False, True])
+    def test_plot_rolling_stats_cycles_palette_for_12_columns(
+        self, wide_returns, wide_benchmark, with_benchmark, grayscale
+    ):
+        """plot_rolling_stats wraps colors via modulo for >=10 DataFrame columns."""
+        fig = plot_core.plot_rolling_stats(
+            wide_returns,
+            benchmark=wide_benchmark if with_benchmark else None,
+            grayscale=grayscale,
+            show=False,
+        )
+        assert fig is not None
+        expected_palette = (
+            plot_core._GRAYSCALE_COLORS if grayscale else plot_core._FLATUI_COLORS
+        )
+        ax = fig.axes[0]
+        strategy_lines = ax.get_lines()[:12]
+        assert len(strategy_lines) == 12
+        for i, line in enumerate(strategy_lines):
+            assert line.get_color() == expected_palette[(i + 1) % len(expected_palette)]
+        plt.close(fig)
+
+    @pytest.mark.parametrize("grayscale", [False, True])
+    def test_plot_rolling_beta_cycles_palette_for_12_columns(
+        self, wide_returns, wide_benchmark, grayscale
+    ):
+        """plot_rolling_beta wraps colors via modulo for both window1 and window2."""
+        fig = plot_core.plot_rolling_beta(
+            wide_returns,
+            wide_benchmark,
+            window1=60,
+            window1_label="60d",
+            window2=120,
+            window2_label="120d",
+            grayscale=grayscale,
+            show=False,
+        )
+        assert fig is not None
+        expected_palette = (
+            plot_core._GRAYSCALE_COLORS if grayscale else plot_core._FLATUI_COLORS
+        )
+        ax = fig.axes[0]
+        lines = ax.get_lines()
+        # First 12 lines are window1, next 12 lines are window2
+        for i in range(12):
+            expected_color = expected_palette[(i + 1) % len(expected_palette)]
+            assert lines[i].get_color() == expected_color
+            assert lines[12 + i].get_color() == expected_color
+        plt.close(fig)
+
+    def test_wrapper_plots_handle_12_columns(self, wide_returns, wide_benchmark):
+        """High-level plot wrappers succeed on a 12-column DataFrame."""
+        fig_ret = plots.returns(wide_returns, wide_benchmark, show=False)
+        fig_sharpe = plots.rolling_sharpe(wide_returns, wide_benchmark, show=False)
+        fig_beta = plots.rolling_beta(wide_returns, wide_benchmark, show=False)
+        assert fig_ret is not None
+        assert fig_sharpe is not None
+        assert fig_beta is not None
+        plt.close(fig_ret)
+        plt.close(fig_sharpe)
+        plt.close(fig_beta)
