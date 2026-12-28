@@ -176,6 +176,7 @@ def distribution(
         are considered outliers.
         """
         # https://datascience.stackexchange.com/a/57199
+        data = data.dropna()
         Q1 = data.quantile(0.25)  # First quartile
         Q3 = data.quantile(0.75)  # Third quartile
         IQR = Q3 - Q1  # Interquartile range
@@ -203,11 +204,13 @@ def distribution(
 
     # Choose aggregation function based on compounded parameter
     apply_fnc = comp if compounded else _np.sum
-    daily = returns.dropna()
+    daily = returns
 
     # Prepare returns if requested
     if prepare_returns:
         daily = _utils._prepare_returns(daily)
+
+    daily = daily.dropna()
 
     # Calculate distributions for different time periods
     return {

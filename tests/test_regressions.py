@@ -930,3 +930,75 @@ class TestConditionalValueAtRisk:
 
         assert list(result.index) == ["a", "b"]
         assert result["b"] == pytest.approx(result["a"] * 2, rel=1e-9)
+
+
+class TestDistributionDropnaAfterPrepare:
+    """
+    stats.distribution() used to drop NaNs before calling _prepare_returns().
+    For price series inputs, _prepare_returns() calls pct_change(), creating a
+    leading NaN that failed the IQR bounds check and leaked into
+    dist["Daily"]["outliers"].
+    """
+
+    @pytest.mark.parametrize("compounded", [True, False])
+    def test_price_series_matches_prepared_returns_without_nans(self, compounded):
+        dates = pd.date_range("2023-01-01", periods=60, freq="D")
+        prices = pd.Series(np.linspace(100.0, 130.0, 60), index=dates, name="Price")
+        expected = stats.distribution(
+            prices.pct_change().dropna(),
+            compounded=compounded,
+            prepare_returns=False,
+        )
+
+        actual = stats.distribution(prices, compounded=compounded)
+
+        for period, bucket in actual.items():
+            assert not any(pd.isna(v) for v in bucket["values"])
+            assert not any(pd.isna(v) for v in bucket["outliers"])
+            assert bucket["values"] == pytest.approx(expected[period]["values"])
+            assert bucket["outliers"] == pytest.approx(expected[period]["outliers"])
+
+    def test_price_series_preserves_true_outlier_without_nan(self):
+        dates = pd.date_range("2023-01-01", periods=25, freq="D")
+        raw_returns = np.array([0.01 if i % 2 == 0 else -0.01 for i in range(24)])
+        raw_returns[12] = 0.25
+        prices = pd.Series(
+            np.concatenate([[100.0], 100.0 * np.cumprod(1.0 + raw_returns)]),
+            index=dates,
+        )
+
+        dist = stats.distribution(prices)
+
+        assert not any(pd.isna(v) for v in dist["Daily"]["outliers"])
+        assert dist["Daily"]["outliers"] == pytest.approx([0.25])
+        assert len(dist["Daily"]["values"]) == 23
+
+    def test_price_series_boundary_start_does_not_create_phantom_period(self):
+        dates = pd.date_range("2022-12-31", periods=40, freq="D")
+        prices = pd.Series(np.linspace(100.0, 120.0, 40), index=dates)
+
+        dist = stats.distribution(prices)
+
+        assert not any(pd.isna(v) for v in dist["Daily"]["outliers"])
+        assert len(dist["Yearly"]["values"]) + len(dist["Yearly"]["outliers"]) == 1
+
+    def test_price_dataframe_has_no_nan_outliers(self):
+        dates = pd.date_range("2023-01-01", periods=30, freq="D")
+        frame = pd.DataFrame({"Close": np.linspace(100.0, 115.0, 30)}, index=dates)
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", UserWarning)
+            dist = stats.distribution(frame)
+
+        for bucket in dist.values():
+            assert not any(pd.isna(v) for v in bucket["values"])
+            assert not any(pd.isna(v) for v in bucket["outliers"])
+
+    def test_single_price_point_returns_empty_without_nans(self):
+        prices = pd.Series([100.0], index=pd.date_range("2023-01-01", periods=1))
+
+        dist = stats.distribution(prices)
+
+        for bucket in dist.values():
+            assert bucket["values"] == []
+            assert bucket["outliers"] == []
