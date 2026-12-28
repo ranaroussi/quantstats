@@ -930,3 +930,47 @@ class TestConditionalValueAtRisk:
 
         assert list(result.index) == ["a", "b"]
         assert result["b"] == pytest.approx(result["a"] * 2, rel=1e-9)
+
+
+class TestRoundToClosest:
+    """
+    _round_to_closest used to infer decimal places via '.' in str(res), which
+    failed for scientific-notation resolutions such as 1e-5 ('1e-05') or
+    2.5e-5 ('2.5e-05').
+    """
+
+    @pytest.mark.parametrize(
+        ("val", "res", "expected"),
+        [
+            (0.000123, 1e-5, 0.00012),
+            (-0.000123, 1e-5, -0.00012),
+            (0.000127, 1e-5, 0.00013),
+            (0.00013, 2.5e-5, 0.000125),
+            (0.00013, 5e-5, 0.00015),
+            (1.23e-9, 1e-10, 1.2e-9),
+        ],
+    )
+    def test_scientific_notation_resolution(self, val, res, expected):
+        result = utils._round_to_closest(val, res)
+
+        assert result == expected
+        assert isinstance(result, float)
+
+    def test_standard_decimal_and_integer_resolutions(self):
+        assert utils._round_to_closest(1.234, 0.05) == 1.25
+        assert utils._round_to_closest(12.3, 5) == 10
+        assert isinstance(utils._round_to_closest(12.3, 5), int)
+        assert utils._round_to_closest(13.0, 5) == 15
+        assert utils._round_to_closest(1.23e17, 1e16) == 1.2e17
+
+    def test_explicit_decimals_overrides_inference(self):
+        assert utils._round_to_closest(0.000123, 1e-5, decimals=4) == 0.0001
+        assert utils._round_to_closest(0.000123, 1e-5, decimals=0) == 0.0
+
+    def test_numpy_scalar_resolution(self):
+        assert utils._round_to_closest(0.000123, np.float64(1e-5)) == 0.00012
+
+    @pytest.mark.parametrize("bad_res", [float("nan"), float("inf"), float("-inf")])
+    def test_non_finite_resolution_does_not_raise_type_error(self, bad_res):
+        with pytest.raises((ValueError, OverflowError)):
+            utils._round_to_closest(1.0, bad_res)

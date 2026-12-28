@@ -17,6 +17,7 @@
 # limitations under the License.
 
 import datetime as _dt
+import decimal as _decimal
 import io as _io
 import threading
 
@@ -859,8 +860,13 @@ def _round_to_closest(val, res, decimals=None):
         Rounded value
     """
     # Auto-detect decimals from resolution if not provided
-    if decimals is None and "." in str(res):
-        decimals = len(str(res).split(".")[1])
+    if decimals is None:
+        try:
+            exp = _decimal.Decimal(str(res)).as_tuple().exponent
+        except _decimal.InvalidOperation:
+            exp = None
+        if isinstance(exp, int) and exp < 0:
+            decimals = -exp
     return round(round(val / res) * res, decimals)
 
 
