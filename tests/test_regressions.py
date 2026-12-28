@@ -15,7 +15,7 @@ import pytest
 
 import quantstats as qs
 from quantstats import reports, stats, utils
-from quantstats._compat import get_frequency_alias, safe_resample
+from quantstats._compat import get_frequency_alias, safe_append, safe_resample
 
 
 @pytest.fixture
@@ -930,3 +930,99 @@ class TestConditionalValueAtRisk:
 
         assert list(result.index) == ["a", "b"]
         assert result["b"] == pytest.approx(result["a"] * 2, rel=1e-9)
+
+
+class TestSafeAppendSeriesRow:
+    """
+    safe_append(df, series) passed the Series straight to pd.concat([df, series]),
+    which appended a new column named 0 with NaNs instead of a new row, and
+    Series-to-Series append wrapped the result in pd.DataFrame([result]),
+    transposing it or raising InvalidIndexError on duplicate indices.
+    """
+
+    def test_append_series_as_row_ignore_index(self):
+        df = pd.DataFrame({"a": [1, 2], "b": [3, 4]})
+        row = pd.Series({"a": 5, "b": 6})
+
+        result = safe_append(df, row, ignore_index=True)
+
+        expected = pd.DataFrame({"a": [1, 2, 5], "b": [3, 4, 6]})
+        assert isinstance(result, pd.DataFrame)
+        assert result.shape == (3, 2)
+        pd.testing.assert_frame_equal(result, expected)
+
+    def test_append_named_series_preserves_name_as_row_index(self):
+        df = pd.DataFrame({"a": [1, 2], "b": [3, 4]}, index=["r0", "r1"])
+        row = pd.Series({"a": 5, "b": 6}, name="r2")
+
+        result = safe_append(df, row, ignore_index=False)
+
+        expected = pd.DataFrame(
+            {"a": [1, 2, 5], "b": [3, 4, 6]}, index=["r0", "r1", "r2"]
+        )
+        pd.testing.assert_frame_equal(result, expected)
+
+    def test_append_timestamp_named_series_preserves_datetime_index(self):
+        dates = pd.date_range("2020-01-01", periods=2, freq="D")
+        df = pd.DataFrame({"a": [1.0, 2.0], "b": [3.0, 4.0]}, index=dates)
+        next_day = pd.Timestamp("2020-01-03")
+        row = pd.Series({"a": 5.0, "b": 6.0}, name=next_day)
+
+        result = safe_append(df, row)
+
+        assert isinstance(result.index, pd.DatetimeIndex)
+        assert result.shape == (3, 2)
+        assert result.index[-1] == next_day
+        assert result.loc[next_day, "a"] == 5.0
+        assert result.loc[next_day, "b"] == 6.0
+
+    def test_append_series_with_mismatched_columns_and_sort(self):
+        df = pd.DataFrame({"b": [3, 4], "a": [1, 2]})
+        row = pd.Series({"a": 5, "c": 7})
+
+        unsorted = safe_append(df, row, ignore_index=True, sort=False)
+        sorted_df = safe_append(df, row, ignore_index=True, sort=True)
+
+        assert list(unsorted.columns) == ["b", "a", "c"]
+        assert list(sorted_df.columns) == ["a", "b", "c"]
+        assert unsorted.shape == (3, 3)
+        assert pd.isna(unsorted.loc[2, "b"])
+        assert unsorted.loc[2, "a"] == 5
+        assert unsorted.loc[2, "c"] == 7
+
+    def test_append_series_to_empty_dataframe(self):
+        df = pd.DataFrame(columns=["a", "b"])
+        row = pd.Series({"a": 5, "b": 6}, name="first")
+
+        result = safe_append(df, row)
+
+        assert result.shape == (1, 2)
+        assert list(result.index) == ["first"]
+        assert list(result.columns) == ["a", "b"]
+        assert result.loc["first", "a"] == 5
+        assert result.loc["first", "b"] == 6
+
+    def test_append_series_to_series(self):
+        s1 = pd.Series([1, 2], index=["a", "b"])
+        s2 = pd.Series([3, 4], index=["c", "d"])
+
+        preserved = safe_append(s1, s2)
+        reset = safe_append(s1, s2, ignore_index=True)
+
+        assert isinstance(preserved, pd.Series)
+        pd.testing.assert_series_equal(
+            preserved, pd.Series([1, 2, 3, 4], index=["a", "b", "c", "d"])
+        )
+        assert isinstance(reset, pd.Series)
+        pd.testing.assert_series_equal(reset, pd.Series([1, 2, 3, 4]))
+
+    def test_append_series_to_series_with_duplicate_indices(self):
+        s1 = pd.Series([1, 2])
+        s2 = pd.Series([3, 4])
+
+        result = safe_append(s1, s2, ignore_index=False)
+
+        assert isinstance(result, pd.Series)
+        pd.testing.assert_series_equal(
+            result, pd.Series([1, 2, 3, 4], index=[0, 1, 0, 1])
+        )
