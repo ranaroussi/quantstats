@@ -930,3 +930,93 @@ class TestConditionalValueAtRisk:
 
         assert list(result.index) == ["a", "b"]
         assert result["b"] == pytest.approx(result["a"] * 2, rel=1e-9)
+
+
+class TestMakeIndexSeriesReturns:
+    """make_index documents Series returns, but used to fail accessing returns.columns."""
+
+    def test_named_series_matches_dataframe_result(self, monkeypatch):
+        dates = pd.date_range("2024-01-01", periods=5, freq="D")
+        series = pd.Series([0.01, -0.02, 0.03, 0.0, 0.01], index=dates, name="AAPL")
+
+        def fail_download(*args, **kwargs):
+            raise AssertionError("download_returns should not be called")
+
+        monkeypatch.setattr(utils, "download_returns", fail_download)
+
+        from_series = utils.make_index({"AAPL": 0.5}, returns=series)
+        from_frame = utils.make_index({"AAPL": 0.5}, returns=series.to_frame())
+
+        pd.testing.assert_series_equal(from_series, from_frame)
+        pd.testing.assert_series_equal(from_series, series * 0.5, check_names=False)
+
+    def test_named_series_no_rebalance(self, monkeypatch):
+        dates = pd.date_range("2024-01-01", periods=4, freq="D")
+        series = pd.Series([0.02, -0.01, 0.04, 0.01], index=dates, name="SPY")
+
+        monkeypatch.setattr(
+            utils,
+            "download_returns",
+            lambda *args, **kwargs: (_ for _ in ()).throw(
+                AssertionError("download_returns should not be called")
+            ),
+        )
+
+        result = utils.make_index({"SPY": 0.75}, rebalance=None, returns=series)
+
+        pd.testing.assert_series_equal(result, series * 0.75, check_names=False)
+
+    def test_named_series_downloads_only_missing_tickers(self, monkeypatch):
+        dates = pd.date_range("2024-01-01", periods=4, freq="D")
+        aapl = pd.Series([0.01, 0.02, -0.01, 0.03], index=dates, name="AAPL")
+        msft = pd.Series([0.02, -0.01, 0.01, 0.0], index=dates, name="MSFT")
+        downloaded = []
+
+        def fake_download(ticker, period="max"):
+            downloaded.append(ticker)
+            return msft
+
+        monkeypatch.setattr(utils, "download_returns", fake_download)
+
+        result = utils.make_index({"AAPL": 0.6, "MSFT": 0.4}, returns=aapl)
+
+        assert downloaded == ["MSFT"]
+        pd.testing.assert_series_equal(
+            result, 0.6 * aapl + 0.4 * msft, check_names=False
+        )
+
+    def test_unnamed_series_falls_back_to_download_without_attribute_error(
+        self, monkeypatch
+    ):
+        dates = pd.date_range("2024-01-01", periods=4, freq="D")
+        unnamed = pd.Series([0.01, -0.02, 0.03, 0.01], index=dates)
+        fallback = pd.Series([0.05, 0.05, 0.05, 0.05], index=dates, name="AAPL")
+        downloaded = []
+
+        def fake_download(ticker, period="max"):
+            downloaded.append(ticker)
+            return fallback
+
+        monkeypatch.setattr(utils, "download_returns", fake_download)
+
+        result = utils.make_index({"AAPL": 0.5}, returns=unnamed)
+
+        assert downloaded == ["AAPL"]
+        pd.testing.assert_series_equal(result, fallback * 0.5, check_names=False)
+
+    def test_unnamed_series_does_not_match_synthetic_zero_column(self, monkeypatch):
+        dates = pd.date_range("2024-01-01", periods=3, freq="D")
+        unnamed = pd.Series([0.01, 0.02, 0.03], index=dates)
+        fallback = pd.Series([0.10, 0.10, 0.10], index=dates)
+        downloaded = []
+
+        def fake_download(ticker, period="max"):
+            downloaded.append(ticker)
+            return fallback
+
+        monkeypatch.setattr(utils, "download_returns", fake_download)
+
+        result = utils.make_index({0: 1.0}, returns=unnamed)
+
+        assert downloaded == [0]
+        pd.testing.assert_series_equal(result, fallback, check_names=False)

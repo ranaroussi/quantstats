@@ -977,6 +977,9 @@ def make_index(
     index = None
     portfolio = {}
 
+    if isinstance(returns, _pd.Series):
+        returns = None if returns.name is None else returns.to_frame()
+
     # Iterate over weights and get returns for each ticker
     for ticker in ticker_weights.keys():
         if (returns is None) or (ticker not in returns.columns):
