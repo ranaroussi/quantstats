@@ -1825,24 +1825,21 @@ def metrics(
         if (display or "internal" in kwargs) and "%" in col:
             metrics[col] = metrics[col] + "%"
 
-    # Format drawdown days as integers
-    try:
-        metrics["Longest DD Days"] = _pd.to_numeric(metrics["Longest DD Days"]).astype(
-            "int"
-        )
-        metrics["Avg. Drawdown Days"] = _pd.to_numeric(
-            metrics["Avg. Drawdown Days"]
-        ).astype("int")
-
-        if display or "internal" in kwargs:
-            metrics["Longest DD Days"] = metrics["Longest DD Days"].astype(str)
-            metrics["Avg. Drawdown Days"] = metrics["Avg. Drawdown Days"].astype(str)
-    except Exception:
-        metrics["Longest DD Days"] = "-"
-        metrics["Avg. Drawdown Days"] = "-"
-        if display or "internal" in kwargs:
-            metrics["Longest DD Days"] = "-"
-            metrics["Avg. Drawdown Days"] = "-"
+    # Format drawdown days as integers per column so a NaN in one column
+    # (e.g. a monotonic series with zero drawdowns) does not overwrite
+    # valid drawdown day counts in other columns.
+    as_str = display or "internal" in kwargs
+    for col in ("Longest DD Days", "Avg. Drawdown Days"):
+        if col not in metrics:
+            metrics[col] = "-"
+            continue
+        numeric = _pd.to_numeric(metrics[col], errors="coerce")
+        metrics[col] = [
+            (str(int(v)) if as_str else int(v))
+            if (_pd.notna(v) and _np.isfinite(v))
+            else "-"
+            for v in numeric
+        ]
 
     # Clean up column names (remove separators and percentage signs)
     metrics.columns = [col if "~" not in col else "" for col in metrics.columns]
@@ -2405,7 +2402,7 @@ def _calc_dd(df, display=True, as_pct=False):
         }
 
     # Add benchmark drawdown statistics if present
-    if "benchmark" in df and (dd_info.columns, _pd.MultiIndex):
+    if "benchmark" in df and isinstance(dd_info.columns, _pd.MultiIndex):
         bench_dd = dd_info["benchmark"].sort_values(by="max drawdown")
         dd_stats["benchmark"] = {
             "Max Drawdown %": bench_dd.sort_values(by="max drawdown", ascending=True)[
