@@ -2834,12 +2834,13 @@ def r_squared(returns, benchmark, prepare_returns=True):
     the benchmark, while values closer to 0 indicate more independent movement.
 
     Args:
-        returns (pd.Series): Return series to analyze
+        returns (pd.Series or pd.DataFrame): Return series or DataFrame to analyze
         benchmark (pd.Series): Benchmark return series for comparison
         prepare_returns (bool): Whether to prepare returns first (default: True)
 
     Returns:
-        float: R-squared value (0-1 scale)
+        float or pd.Series: R-squared value (0-1 scale), or a Series indexed
+            by column names when a DataFrame is passed
 
     Example:
         >>> returns = pd.Series([0.01, -0.02, 0.03, -0.01, 0.02])
@@ -2853,15 +2854,25 @@ def r_squared(returns, benchmark, prepare_returns=True):
     # Prepare benchmark to match returns index
     benchmark = _utils._prepare_benchmark(benchmark, returns.index)
 
-    # Estimate over the dates on which both series were observed; linregress
-    # returns NaN for the whole fit if either input contains a gap.
-    paired_returns, paired_benchmark = _paired_observations(returns, benchmark)
+    def _r_squared(series):
+        # Estimate over the dates on which both series were observed; linregress
+        # returns NaN for the whole fit if either input contains a gap.
+        paired_returns, paired_benchmark = _paired_observations(series, benchmark)
 
-    # Perform linear regression and extract correlation coefficient
-    _, _, r_val, _, _ = _linregress(paired_returns, paired_benchmark)
+        # Perform linear regression and extract correlation coefficient
+        _, _, r_val, _, _ = _linregress(paired_returns, paired_benchmark)
 
-    # Square the correlation coefficient to get R-squared
-    return r_val**2
+        # Square the correlation coefficient to get R-squared
+        return r_val**2
+
+    if isinstance(returns, _pd.DataFrame):
+        return _pd.Series(
+            [_r_squared(returns.iloc[:, i]) for i in range(returns.shape[1])],
+            index=returns.columns,
+            dtype=float,
+        )
+
+    return _r_squared(returns)
 
 
 def r2(returns, benchmark):
@@ -2872,11 +2883,12 @@ def r2(returns, benchmark):
     and functionality.
 
     Args:
-        returns (pd.Series): Return series to analyze
+        returns (pd.Series or pd.DataFrame): Return series or DataFrame to analyze
         benchmark (pd.Series): Benchmark return series for comparison
 
     Returns:
-        float: R-squared value (0-1 scale)
+        float or pd.Series: R-squared value (0-1 scale), or a Series indexed
+            by column names when a DataFrame is passed
     """
     return r_squared(returns, benchmark)
 
