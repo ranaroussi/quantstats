@@ -462,20 +462,31 @@ def html(
     else:
         # Generate EOY returns table without benchmark comparison
         # pct multiplier
-        yoy = _pd.DataFrame(
-            _get_utils().group_returns(returns, returns.index.year) * 100
-        )
         if isinstance(returns, _pd.Series):
+            yoy = _pd.DataFrame(
+                _get_utils().group_returns(
+                    returns, returns.index.year, compounded=False
+                )
+                * 100
+            )
             yoy.columns = ["Return"]
             yoy["Cumulative"] = (
-                _get_utils().group_returns(returns, returns.index.year, True) * 100
+                _get_utils().group_returns(returns, returns.index.year, compounded=True)
+                * 100
             )
             # Don't add "%" here - the CSS in report.html handles it via :after pseudo-element
             # Adding "%" in Python causes double "%" display (bug #475)
-        elif isinstance(returns, _pd.DataFrame):
+        else:
             # Don't show cumulative for multiple strategy portfolios
-            # just show compounded like when we have a benchmark
-            yoy.columns = list(_pd.core.common.flatten(strategy_title))
+            # respect compounded like when we have a benchmark
+            yoy = _pd.DataFrame(
+                _get_utils().group_returns(
+                    returns, returns.index.year, compounded=compounded
+                )
+                * 100
+            )
+            if isinstance(returns, _pd.DataFrame):
+                yoy.columns = list(_pd.core.common.flatten(strategy_title))
 
         yoy.index.name = "Year"
         tpl = tpl.replace("{{eoy_title}}", "<h3>EOY Returns</h3>")

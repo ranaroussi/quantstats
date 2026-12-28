@@ -3,6 +3,7 @@ Tests for quantstats.reports module
 """
 
 import os
+import re
 import tempfile
 
 import numpy as np
@@ -139,6 +140,84 @@ class TestHTMLReport:
         finally:
             if os.path.exists(output_path):
                 os.remove(output_path)
+
+    @staticmethod
+    def _extract_eoy_table(html_content: str) -> tuple[list[str], dict[str, list[str]]]:
+        """Extract column headers and year -> cell values from the EOY table."""
+        match = re.search(r'<div id="eoy">(.*?)</div>', html_content, re.S)
+        assert match is not None, "EOY section not found in HTML report"
+        eoy_html = match.group(1)
+        headers = re.findall(r"<th>(.*?)</th>", eoy_html)
+        rows = {}
+        for row_html in re.findall(r"<tbody>(.*?)</tbody>", eoy_html, re.S):
+            for tr in re.findall(r"<tr>(.*?)</tr>", row_html, re.S):
+                cells = re.findall(r"<td>(.*?)</td>", tr)
+                if cells:
+                    rows[cells[0]] = cells[1:]
+        return headers, rows
+
+    @pytest.mark.parametrize("compounded", [True, False])
+    def test_html_eoy_dataframe_respects_compounded_without_benchmark(
+        self, tmp_path, compounded
+    ):
+        """DataFrame EOY table without benchmark should honor compounded flag."""
+        dates = pd.date_range("2020-01-01", "2021-12-31", freq="ME")
+        df = pd.DataFrame(
+            {
+                "StratA": [0.10] * 12 + [0.05] * 12,
+                "StratB": [-0.05] * 12 + [0.02] * 12,
+            },
+            index=dates,
+        )
+        output_path = tmp_path / f"eoy_df_{compounded}.html"
+        reports.html(df, benchmark=None, output=str(output_path), compounded=compounded)
+
+        headers, rows = self._extract_eoy_table(output_path.read_text())
+        assert headers == ["Year", "StratA", "StratB"]
+        if compounded:
+            # (1.10**12 - 1)*100 = 213.84, (0.95**12 - 1)*100 = -45.96
+            # (1.05**12 - 1)*100 = 79.59,  (1.02**12 - 1)*100 = 26.82
+            assert rows["2020"] == ["213.84", "-45.96"]
+            assert rows["2021"] == ["79.59", "26.82"]
+        else:
+            assert rows["2020"] == ["120.00", "-60.00"]
+            assert rows["2021"] == ["60.00", "24.00"]
+
+    @pytest.mark.parametrize("compounded", [True, False])
+    def test_html_eoy_single_column_dataframe_without_benchmark(
+        self, tmp_path, compounded
+    ):
+        """Single-column DataFrame EOY table without benchmark should honor compounded."""
+        dates = pd.date_range("2020-01-01", "2021-12-31", freq="ME")
+        df = pd.DataFrame({"Solo": [0.10] * 12 + [0.05] * 12}, index=dates)
+        output_path = tmp_path / f"eoy_single_df_{compounded}.html"
+        reports.html(df, benchmark=None, output=str(output_path), compounded=compounded)
+
+        headers, rows = self._extract_eoy_table(output_path.read_text())
+        assert headers == ["Year", "Solo"]
+        if compounded:
+            assert rows["2020"] == ["213.84"]
+            assert rows["2021"] == ["79.59"]
+        else:
+            assert rows["2020"] == ["120.00"]
+            assert rows["2021"] == ["60.00"]
+
+    @pytest.mark.parametrize("compounded", [True, False])
+    def test_html_eoy_series_preserves_return_and_cumulative_without_benchmark(
+        self, tmp_path, compounded
+    ):
+        """Series EOY table without benchmark preserves Return (simple) and Cumulative (compounded)."""
+        dates = pd.date_range("2020-01-01", "2021-12-31", freq="ME")
+        series = pd.Series([0.10] * 12 + [0.05] * 12, index=dates, name="Strategy")
+        output_path = tmp_path / f"eoy_series_{compounded}.html"
+        reports.html(
+            series, benchmark=None, output=str(output_path), compounded=compounded
+        )
+
+        headers, rows = self._extract_eoy_table(output_path.read_text())
+        assert headers == ["Year", "Return", "Cumulative"]
+        assert rows["2020"] == ["120.00", "213.84"]
+        assert rows["2021"] == ["60.00", "79.59"]
 
 
 class TestMetrics:
