@@ -950,7 +950,8 @@ def _score_str(val):
         Formatted string with + or - sign
     """
     # Add + sign for positive values, - is already included for negative
-    return ("" if "-" in val else "+") + str(val)
+    s = str(val)
+    return ("" if "-" in s else "+") + s
 
 
 def make_index(
