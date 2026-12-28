@@ -19,6 +19,7 @@
 
 from __future__ import annotations
 
+import warnings
 from typing import TYPE_CHECKING
 
 import matplotlib.pyplot as _plt
@@ -1290,8 +1291,8 @@ def plot_longest_drawdowns(
 
     Parameters
     ----------
-    returns : pd.Series
-        Returns data to analyze
+    returns : pd.Series or pd.DataFrame
+        Returns data to analyze. If a DataFrame is passed, the first column is used.
     periods : int, default 5
         Number of longest drawdown periods to highlight
     lw : float, default 1.5
@@ -1327,6 +1328,18 @@ def plot_longest_drawdowns(
     if grayscale:
         colors = ["#000000"] * 3
 
+    if isinstance(returns, _pd.DataFrame):
+        if returns.shape[1] == 0:
+            raise ValueError("returns DataFrame must have at least one column.")
+        if returns.shape[1] > 1:
+            warnings.warn(
+                "Pandas DataFrame with multiple columns was passed (Series expected). "
+                "Only first column will be used.",
+                UserWarning,
+                stacklevel=2,
+            )
+        returns = returns.iloc[:, 0]
+
     # Calculate drawdown statistics
     dd = _get_stats().to_drawdown_series(returns.fillna(0))
     dddf = _get_stats().drawdown_details(dd)
@@ -1342,8 +1355,13 @@ def plot_longest_drawdowns(
     ax.spines["left"].set_visible(False)
 
     # Set main title with period count
+    base_title = f"Worst {periods:.0f} Drawdown Periods"
+    if title is not None and str(title).strip():
+        full_title = f"{title} - {base_title}"
+    else:
+        full_title = base_title
     fig.suptitle(
-        f"{title} - Worst %.0f Drawdown Periods" % periods,
+        full_title,
         y=0.94,
         fontweight="bold",
         fontname=fontname,
