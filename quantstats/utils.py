@@ -590,6 +590,13 @@ def to_excess_returns(
     return df
 
 
+def _series_looks_like_returns(series):
+    clean = series.dropna()
+    if clean.empty:
+        return False
+    return bool(clean.min() < 0 or clean.max() <= 1)
+
+
 def _looks_like_returns(data):
     """
     Report whether `data` will be read as returns rather than prices.
@@ -611,13 +618,12 @@ def _looks_like_returns(data):
         A bool for Series input, a per-column bool Series for DataFrame input
     """
     if isinstance(data, _pd.DataFrame):
-        flags = {}
-        for col in data.columns:
-            col_clean = data[col].dropna()
-            flags[col] = bool(col_clean.min() <= 0 or col_clean.max() < 1)
-        return _pd.Series(flags, dtype=bool)
+        flags = [
+            _series_looks_like_returns(data.iloc[:, i]) for i in range(data.shape[1])
+        ]
+        return _pd.Series(flags, index=data.columns, dtype=bool)
 
-    return bool(data.min() < 0 or data.max() < 1)
+    return _series_looks_like_returns(data)
 
 
 def _prepare_prices(data, base=1.0):
