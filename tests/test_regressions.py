@@ -930,3 +930,44 @@ class TestConditionalValueAtRisk:
 
         assert list(result.index) == ["a", "b"]
         assert result["b"] == pytest.approx(result["a"] * 2, rel=1e-9)
+
+
+class TestScoreStrNumericInput:
+    """
+    _score_str documented `val : str or numeric` and cast `str(val)` on the
+    RHS, but evaluated `"-" in val` before converting to str, raising TypeError
+    for any numeric input.
+    """
+
+    @pytest.mark.parametrize(
+        ("val", "expected"),
+        [
+            (5.25, "+5.25"),
+            (-3.5, "-3.5"),
+            (0, "+0"),
+            (0.0, "+0.0"),
+            (-0.0, "-0.0"),
+            (42, "+42"),
+            (-42, "-42"),
+            (np.float64(5.25), "+5.25"),
+            (np.float64(-3.5), "-3.5"),
+            (np.int64(7), "+7"),
+            (np.int64(-7), "-7"),
+        ],
+    )
+    def test_numeric_inputs(self, val, expected):
+        assert utils._score_str(val) == expected
+
+    @pytest.mark.parametrize(
+        ("val", "expected"),
+        [
+            ("5.25", "+5.25"),
+            ("-3.5", "-3.5"),
+            ("$1,234.56", "+$1,234.56"),
+            ("$-1,234.56", "$-1,234.56"),
+            ("12.34%", "+12.34%"),
+            ("-12.34%", "-12.34%"),
+        ],
+    )
+    def test_string_inputs_preserved(self, val, expected):
+        assert utils._score_str(val) == expected
