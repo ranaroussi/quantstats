@@ -655,6 +655,7 @@ def html(
     figfile = _get_utils()._file_stream()
     _get_plots().rolling_sharpe(
         returns,
+        rf=rf,
         grayscale=grayscale,
         figsize=(8, 3),
         subtitle=False,
@@ -670,6 +671,7 @@ def html(
     figfile = _get_utils()._file_stream()
     _get_plots().rolling_sortino(
         returns,
+        rf=rf,
         grayscale=grayscale,
         figsize=(8, 3),
         subtitle=False,
