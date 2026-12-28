@@ -930,3 +930,55 @@ class TestConditionalValueAtRisk:
 
         assert list(result.index) == ["a", "b"]
         assert result["b"] == pytest.approx(result["a"] * 2, rel=1e-9)
+
+
+class TestSafeRandomSeed:
+    """
+    _numpy_compat.safe_random_seed previously called np.random.default_rng(seed)
+    without returning the Generator or seeding legacy np.random, making it a no-op.
+    """
+
+    def test_seeds_legacy_global_rng_and_returns_seeded_generator(self):
+        from quantstats._numpy_compat import safe_random_seed
+
+        rng1 = safe_random_seed(42)
+        legacy1 = np.random.random(5)
+        gen1 = rng1.random(5)
+
+        rng2 = safe_random_seed(42)
+        legacy2 = np.random.random(5)
+        gen2 = rng2.random(5)
+
+        assert isinstance(rng1, np.random.Generator)
+        assert isinstance(rng2, np.random.Generator)
+        np.testing.assert_array_equal(legacy1, legacy2)
+        np.testing.assert_array_equal(gen1, gen2)
+        np.testing.assert_array_equal(gen1, np.random.default_rng(42).random(5))
+
+    def test_seed_zero_is_treated_as_valid_seed(self):
+        from quantstats._numpy_compat import safe_random_seed
+
+        rng1 = safe_random_seed(0)
+        legacy1 = np.random.random(5)
+        gen1 = rng1.random(5)
+
+        rng2 = safe_random_seed(0)
+        legacy2 = np.random.random(5)
+        gen2 = rng2.random(5)
+
+        np.testing.assert_array_equal(legacy1, legacy2)
+        np.testing.assert_array_equal(gen1, gen2)
+
+    def test_seed_none_preserves_legacy_state_and_returns_generator(self):
+        from quantstats._numpy_compat import safe_random_seed
+
+        np.random.seed(123)
+        expected_legacy = np.random.random(5)
+
+        np.random.seed(123)
+        rng = safe_random_seed(None)
+        actual_legacy = np.random.random(5)
+
+        assert isinstance(rng, np.random.Generator)
+        np.testing.assert_array_equal(actual_legacy, expected_legacy)
+        assert rng.random(5).shape == (5,)

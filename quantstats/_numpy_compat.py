@@ -238,26 +238,34 @@ def safe_quantile(data, quantile: float | list, **kwargs):
     return np.quantile(data, quantile, **kwargs)
 
 
-def safe_random_seed(seed: int | None):
+def safe_random_seed(seed: int | None = None) -> np.random.Generator:
     """
     Safe random seed setting for numpy.
 
-    This function provides a unified interface for setting random seeds.
+    Seeds the legacy global numpy random state when ``seed`` is provided and
+    returns a modern ``np.random.Generator`` instance.
 
     Parameters
     ----------
-    seed : int or None
-        Random seed value to set. If None, the random state is not modified.
-        Setting the same seed ensures reproducible random number sequences
+    seed : int or None, optional
+        Random seed value to set. If None, the legacy global random state is
+        not modified and an unseeded ``np.random.Generator`` is returned.
+        Setting the same seed ensures reproducible random number sequences.
+
+    Returns
+    -------
+    np.random.Generator
+        A numpy random Generator initialized with ``seed`` (or fresh entropy
+        when ``seed`` is None).
 
     Examples
     --------
-    >>> safe_random_seed(42)  # Sets seed for reproducible results
-    >>> safe_random_seed(None)  # No seed set, random behavior continues
+    >>> rng = safe_random_seed(42)  # Sets seed for reproducible results
+    >>> rng = safe_random_seed(None)  # Leaves global random state unchanged
     """
     if seed is not None:
-        # Use the modern random number generator (numpy 1.17.0+)
-        np.random.default_rng(seed)
+        np.random.seed(seed)
+    return np.random.default_rng(seed)
 
 
 def safe_datetime64_unit(dt, unit: str):
