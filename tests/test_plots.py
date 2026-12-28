@@ -4,12 +4,16 @@ Tests for quantstats.plots module
 
 import os
 import tempfile
+import warnings
+from unittest.mock import patch
 
+import matplotlib
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import pytest
 
-from quantstats import plots
+from quantstats import plots, stats, utils
 
 
 @pytest.fixture
@@ -155,3 +159,116 @@ class TestPlotOptions:
         """Test plot without subtitle."""
         fig = plots.returns(sample_returns, subtitle=False, show=False)
         assert fig is not None
+
+
+class TestMonthlyHeatmapActiveBenchmark:
+    """Regression tests for monthly_heatmap with active=True and various benchmarks."""
+
+    @pytest.fixture(autouse=True)
+    def _use_agg_backend(self):
+        matplotlib.use("Agg", force=True)
+        yield
+        plt.close("all")
+
+    def test_monthly_heatmap_active_ticker_benchmark(self, sample_returns):
+        """Ticker string benchmark with active=True should prepare and align benchmark."""
+        bench_dates = pd.date_range("2019-01-01", "2022-12-31", freq="D")
+        rng = np.random.default_rng(7)
+        downloaded_bench = pd.Series(
+            rng.normal(0.0003, 0.01, len(bench_dates)),
+            index=bench_dates,
+            name="SPY",
+        )
+
+        with patch(
+            "quantstats.utils.download_returns", return_value=downloaded_bench
+        ) as mock_download:
+            fig = plots.monthly_heatmap(
+                sample_returns,
+                benchmark="SPY",
+                active=True,
+                show=False,
+            )
+
+        mock_download.assert_called_once_with("SPY")
+        assert fig is not None
+
+        ax = fig.axes[0]
+        assert "Monthly Active Returns (%)" in ax.get_title()
+
+        expected_bench = utils._prepare_benchmark(
+            downloaded_bench, sample_returns.index
+        )
+        expected_active = (
+            stats.monthly_returns(sample_returns, eoy=False, compounded=True)
+            - stats.monthly_returns(
+                expected_bench, eoy=False, compounded=True, prepare_returns=False
+            )
+        ) * 100
+
+        yticklabels = [tick.get_text() for tick in ax.get_yticklabels()]
+        assert yticklabels == list(expected_active.index)
+
+        plotted = np.asarray(ax.collections[0].get_array()).reshape(
+            expected_active.shape
+        )
+        np.testing.assert_allclose(plotted, expected_active.to_numpy(), rtol=1e-12)
+
+    def test_monthly_heatmap_active_dataframe_benchmark(self, sample_returns):
+        """Single-column DataFrame benchmark with active=True should align without warnings."""
+        bench_dates = pd.date_range("2019-01-01", "2022-12-31", freq="D")
+        rng = np.random.default_rng(11)
+        benchmark_df = pd.DataFrame(
+            {"SPY": rng.normal(0.0002, 0.01, len(bench_dates))},
+            index=bench_dates,
+        )
+
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            fig = plots.monthly_heatmap(
+                sample_returns,
+                benchmark=benchmark_df,
+                active=True,
+                eoy=True,
+                compounded=False,
+                show=False,
+            )
+
+        df_warnings = [
+            w for w in caught if "Pandas DataFrame was passed" in str(w.message)
+        ]
+        assert df_warnings == []
+        assert fig is not None
+
+        ax = fig.axes[0]
+        expected_bench = utils._prepare_benchmark(benchmark_df, sample_returns.index)
+        expected_active = (
+            stats.monthly_returns(sample_returns, eoy=True, compounded=False)
+            - stats.monthly_returns(
+                expected_bench, eoy=True, compounded=False, prepare_returns=False
+            )
+        ) * 100
+
+        yticklabels = [tick.get_text() for tick in ax.get_yticklabels()]
+        assert yticklabels == list(expected_active.index)
+        xticklabels = [tick.get_text() for tick in ax.get_xticklabels()]
+        assert xticklabels == list(expected_active.columns)
+
+        plotted = np.asarray(ax.collections[0].get_array()).reshape(
+            expected_active.shape
+        )
+        np.testing.assert_allclose(plotted, expected_active.to_numpy(), rtol=1e-12)
+
+    def test_monthly_heatmap_inactive_ticker_does_not_download(self, sample_returns):
+        """When active=False, a ticker string benchmark should not trigger a download."""
+        with patch("quantstats.utils.download_returns") as mock_download:
+            fig = plots.monthly_heatmap(
+                sample_returns,
+                benchmark="SPY",
+                active=False,
+                show=False,
+            )
+
+        mock_download.assert_not_called()
+        assert fig is not None
+        assert "Monthly Returns (%)" in fig.axes[0].get_title()
