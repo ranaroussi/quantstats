@@ -5,6 +5,8 @@ Tests for quantstats.plots module
 import os
 import tempfile
 
+import matplotlib
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import pytest
@@ -155,3 +157,65 @@ class TestPlotOptions:
         """Test plot without subtitle."""
         fig = plots.returns(sample_returns, subtitle=False, show=False)
         assert fig is not None
+
+
+class TestRollingBetaNonStringColumns:
+    """Regression tests for non-string DataFrame column labels in plot_rolling_beta."""
+
+    def test_rolling_beta_integer_columns(self, sample_benchmark):
+        """Integer DataFrame column names (e.g. default 0, 1) should not raise TypeError."""
+        matplotlib.use("Agg")
+        rng = np.random.default_rng(42)
+        df = pd.DataFrame(
+            rng.normal(0, 0.02, size=(len(sample_benchmark), 2)),
+            index=sample_benchmark.index,
+        )
+
+        fig = plots.rolling_beta(
+            df,
+            sample_benchmark,
+            window1=63,
+            window1_label="3-Months",
+            window2=126,
+            window2_label="6-Months",
+            show=False,
+        )
+        try:
+            assert fig is not None
+            _, labels = fig.axes[0].get_legend_handles_labels()
+            assert labels == [
+                "0 (3-Months)",
+                "1 (3-Months)",
+                "0 (6-Months)",
+                "1 (6-Months)",
+            ]
+        finally:
+            plt.close(fig)
+
+    def test_rolling_beta_tuple_and_float_columns_single_window(self, sample_benchmark):
+        """Non-string column labels like tuples and floats work with window2=None."""
+        matplotlib.use("Agg")
+        rng = np.random.default_rng(99)
+        df = pd.DataFrame(
+            rng.normal(0, 0.02, size=(len(sample_benchmark), 2)),
+            index=sample_benchmark.index,
+            columns=[("Portfolio", "A"), 1.5],
+        )
+
+        fig = plots.rolling_beta(
+            df,
+            sample_benchmark,
+            window1=63,
+            window1_label="3-Months",
+            window2=None,
+            show=False,
+        )
+        try:
+            assert fig is not None
+            _, labels = fig.axes[0].get_legend_handles_labels()
+            assert labels == [
+                "('Portfolio', 'A') (3-Months)",
+                "1.5 (3-Months)",
+            ]
+        finally:
+            plt.close(fig)
