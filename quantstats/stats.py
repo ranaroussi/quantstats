@@ -3029,6 +3029,10 @@ def rolling_greeks(returns, benchmark, periods=252, prepare_returns=True):
     # Calculate rolling beta (protect against division by zero)
     beta = corr * std["returns"] / std["benchmark"].replace(0, _np.nan)
 
+    # Correlation is undefined for a constant strategy, but its regression
+    # slope is zero whenever the benchmark varies.
+    beta = beta.mask((std["returns"] == 0) & (std["benchmark"] > 0), 0.0)
+
     # Calculate rolling alpha (not annualized for rolling version).
     #
     # The intercept of a window's regression uses that window's own means.

@@ -508,6 +508,20 @@ class TestNoCrossColumnContamination:
 class TestRollingGreeksAlpha:
     """Rolling alpha used full-sample means instead of each window's (#554)."""
 
+    @pytest.mark.parametrize("level", [0.0, 0.01])
+    def test_constant_strategy_has_zero_beta(self, level):
+        idx = pd.date_range("2020-01-01", periods=5)
+        bench = pd.Series([-0.01, 0.02, 0.03, 0.03, 0.03], index=idx)
+        strat = pd.Series(level, index=idx)
+
+        result = stats.rolling_greeks(strat, bench, periods=3, prepare_returns=False)
+
+        assert result.iloc[:2].isna().all().all()
+        assert result["beta"].iloc[2] == pytest.approx(0.0)
+        assert result["alpha"].iloc[2] == pytest.approx(level)
+        # A flat benchmark, unlike a flat strategy, leaves the slope undefined.
+        assert result.iloc[-1].isna().all()
+
     def test_each_window_matches_a_regression_on_that_window(self):
         rng = np.random.RandomState(11)
         idx = pd.date_range("2020-01-01", periods=300, freq="D")
