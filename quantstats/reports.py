@@ -2174,6 +2174,7 @@ def plots(
         show=True,
         ylabel="",
         period=win_half_year,
+        periods_per_year=win_year,
     )
 
     # Rolling Sharpe ratio analysis
@@ -2184,6 +2185,7 @@ def plots(
         show=True,
         ylabel="",
         period=win_half_year,
+        periods_per_year=win_year,
     )
 
     # Rolling Sortino ratio analysis
@@ -2194,6 +2196,7 @@ def plots(
         show=True,
         ylabel="",
         period=win_half_year,
+        periods_per_year=win_year,
     )
 
     # Drawdown periods analysis
