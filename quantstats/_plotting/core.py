@@ -982,15 +982,17 @@ def plot_rolling_stats(
 
     # Add subtitle with date range if enabled
     if subtitle:
-        ax.set_title(
-            "%s - %s           \n"
-            % (
-                df.index.date[:1][0].strftime("%e %b '%y"),
-                df.index.date[-1:][0].strftime("%e %b '%y"),
-            ),
-            fontsize=12,
-            color="gray",
-        )
+        date_index = df.index if not df.empty else returns.index
+        if len(date_index) > 0:
+            ax.set_title(
+                "%s - %s           \n"
+                % (
+                    date_index.date[:1][0].strftime("%e %b '%y"),
+                    date_index.date[-1:][0].strftime("%e %b '%y"),
+                ),
+                fontsize=12,
+                color="gray",
+            )
 
     # Add horizontal line if specified
     if hline is not None:

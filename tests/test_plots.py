@@ -5,11 +5,14 @@ Tests for quantstats.plots module
 import os
 import tempfile
 
+import matplotlib
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import pytest
 
 from quantstats import plots
+from quantstats._plotting import core as plotting_core
 
 
 @pytest.fixture
@@ -155,3 +158,121 @@ class TestPlotOptions:
         """Test plot without subtitle."""
         fig = plots.returns(sample_returns, subtitle=False, show=False)
         assert fig is not None
+
+
+class TestRollingStatsEmptyAfterDropna:
+    """Regression tests for rolling plots when dropna() leaves an empty DataFrame."""
+
+    @pytest.fixture(autouse=True)
+    def _use_agg_backend(self):
+        matplotlib.use("Agg")
+        yield
+        plt.close("all")
+
+    @pytest.fixture
+    def short_returns(self):
+        rng = np.random.default_rng(42)
+        dates = pd.date_range("2024-01-01", periods=30, freq="D")
+        return pd.Series(rng.normal(0.001, 0.02, 30), index=dates, name="Strategy")
+
+    @pytest.fixture
+    def short_benchmark(self):
+        rng = np.random.default_rng(123)
+        dates = pd.date_range("2024-01-01", periods=30, freq="D")
+        return pd.Series(rng.normal(0.0005, 0.015, 30), index=dates, name="Benchmark")
+
+    def test_rolling_volatility_period_exceeds_length(
+        self, short_returns, short_benchmark
+    ):
+        """rolling_volatility should not raise IndexError when period > len(returns)."""
+        fig = plots.rolling_volatility(short_returns, show=False)
+        assert fig is not None
+        expected_start = short_returns.index.date[0].strftime("%e %b '%y")
+        expected_end = short_returns.index.date[-1].strftime("%e %b '%y")
+        title = fig.axes[0].get_title()
+        assert expected_start in title
+        assert expected_end in title
+
+        fig_bench = plots.rolling_volatility(short_returns, short_benchmark, show=False)
+        assert fig_bench is not None
+
+        df = pd.DataFrame({"A": short_returns, "B": short_benchmark})
+        fig_df = plots.rolling_volatility(df, show=False)
+        assert fig_df is not None
+
+        fig_df_bench = plots.rolling_volatility(df, short_benchmark, show=False)
+        assert fig_df_bench is not None
+
+    def test_rolling_sharpe_period_exceeds_length(self, short_returns, short_benchmark):
+        """rolling_sharpe should not raise IndexError when period > len(returns)."""
+        fig = plots.rolling_sharpe(short_returns, show=False)
+        assert fig is not None
+        assert short_returns.index.date[0].strftime("%e %b '%y") in (
+            fig.axes[0].get_title()
+        )
+
+        fig_bench = plots.rolling_sharpe(short_returns, short_benchmark, show=False)
+        assert fig_bench is not None
+
+        df = pd.DataFrame({"A": short_returns, "B": short_benchmark})
+        fig_df = plots.rolling_sharpe(df, show=False)
+        assert fig_df is not None
+
+    def test_rolling_sortino_period_exceeds_length(
+        self, short_returns, short_benchmark
+    ):
+        """rolling_sortino should not raise IndexError when period > len(returns)."""
+        fig = plots.rolling_sortino(short_returns, show=False)
+        assert fig is not None
+        assert short_returns.index.date[0].strftime("%e %b '%y") in (
+            fig.axes[0].get_title()
+        )
+
+        fig_bench = plots.rolling_sortino(short_returns, short_benchmark, show=False)
+        assert fig_bench is not None
+
+        df = pd.DataFrame({"A": short_returns, "B": short_benchmark})
+        fig_df = plots.rolling_sortino(df, show=False)
+        assert fig_df is not None
+
+    def test_rolling_beta_window_exceeds_length(self, short_returns, short_benchmark):
+        """rolling_beta should not raise IndexError when window > len(returns)."""
+        fig = plots.rolling_beta(short_returns, short_benchmark, show=False)
+        assert fig is not None
+
+        df = pd.DataFrame({"A": short_returns, "B": short_benchmark})
+        fig_df = plots.rolling_beta(df, short_benchmark, show=False)
+        assert fig_df is not None
+
+    def test_plot_rolling_stats_empty_series(self):
+        """plot_rolling_stats should handle an empty DatetimeIndex without IndexError."""
+        empty = pd.Series([], dtype=float, index=pd.DatetimeIndex([]), name="Strategy")
+        fig = plotting_core.plot_rolling_stats(empty, show=False)
+        assert fig is not None
+        assert fig.axes[0].get_title() == ""
+
+    def test_plot_rolling_stats_non_overlapping_benchmark(self):
+        """plot_rolling_stats should handle non-overlapping benchmark producing empty dropna."""
+        dates_a = pd.date_range("2024-01-01", periods=30, freq="D")
+        dates_b = pd.date_range("2020-01-01", periods=30, freq="D")
+        ret = pd.Series(np.linspace(0.1, 0.2, 30), index=dates_a, name="Strategy")
+        bench = pd.Series(np.linspace(0.05, 0.1, 30), index=dates_b, name="Benchmark")
+
+        fig = plotting_core.plot_rolling_stats(ret, benchmark=bench, show=False)
+        assert fig is not None
+        title = fig.axes[0].get_title()
+        assert dates_a.date[0].strftime("%e %b '%y") in title
+        assert dates_a.date[-1].strftime("%e %b '%y") in title
+
+    def test_rolling_volatility_short_savefig(self, short_returns, tmp_path):
+        """Saving a rolling plot with period > len(returns) should render cleanly."""
+        out = tmp_path / "short_vol.png"
+        plots.rolling_volatility(short_returns, savefig=str(out), show=False)
+        assert out.exists()
+        assert out.stat().st_size > 0
+
+    def test_rolling_volatility_short_no_subtitle(self, short_returns):
+        """subtitle=False should work cleanly when period > len(returns)."""
+        fig = plots.rolling_volatility(short_returns, subtitle=False, show=False)
+        assert fig is not None
+        assert fig.axes[0].get_title() == ""
