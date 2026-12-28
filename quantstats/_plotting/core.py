@@ -1759,22 +1759,26 @@ def format_cur_axis(x, _):
     str
         Formatted currency string with appropriate unit suffix
     """
+    sign = "-" if x < 0 else ""
+    val = abs(x)
+
     # Format large values with appropriate suffixes
-    if x >= 1e12:
-        res = "$%1.1fT" % (x * 1e-12)
+    if val >= 1e12:
+        res = f"{sign}${val * 1e-12:1.1f}T"
         return res.replace(".0T", "T")
-    if x >= 1e9:
-        res = "$%1.1fB" % (x * 1e-9)
+    if val >= 1e9:
+        res = f"{sign}${val * 1e-9:1.1f}B"
         return res.replace(".0B", "B")
-    if x >= 1e6:
-        res = "$%1.1fM" % (x * 1e-6)
-        return res.replace(".0M", "ME")
-    if x >= 1e3:
-        res = "$%1.0fK" % (x * 1e-3)
+    if val >= 1e6:
+        res = f"{sign}${val * 1e-6:1.1f}M"
+        return res.replace(".0M", "M")
+    if val >= 1e3:
+        res = f"{sign}${val * 1e-3:1.0f}K"
         return res.replace(".0K", "K")
     # Format small values without suffix
-    res = "$%1.0f" % x
-    return res.replace(".0", "")
+    res = f"{sign}${val:1.0f}"
+    res = res.replace(".0", "")
+    return "$0" if res == "-$0" else res
 
 
 def format_pct_axis(x, _):

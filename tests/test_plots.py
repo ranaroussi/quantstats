@@ -10,6 +10,7 @@ import pandas as pd
 import pytest
 
 from quantstats import plots
+from quantstats._plotting.core import format_cur_axis
 
 
 @pytest.fixture
@@ -155,3 +156,45 @@ class TestPlotOptions:
         """Test plot without subtitle."""
         fig = plots.returns(sample_returns, subtitle=False, show=False)
         assert fig is not None
+
+
+class TestFormatCurAxis:
+    """Test currency axis label formatting."""
+
+    @pytest.mark.parametrize(
+        ("value", "expected"),
+        [
+            (0, "$0"),
+            (-0.0, "$0"),
+            (-0.4, "$0"),
+            (500, "$500"),
+            (-500, "-$500"),
+            (1e3, "$1K"),
+            (5000, "$5K"),
+            (-1e3, "-$1K"),
+            (-5000, "-$5K"),
+            (1e6, "$1M"),
+            (2.5e6, "$2.5M"),
+            (-1e6, "-$1M"),
+            (-2.5e6, "-$2.5M"),
+            (1e9, "$1B"),
+            (2.5e9, "$2.5B"),
+            (-1e9, "-$1B"),
+            (-2.5e9, "-$2.5B"),
+            (1e12, "$1T"),
+            (2.5e12, "$2.5T"),
+            (-1e12, "-$1T"),
+            (-2.5e12, "-$2.5T"),
+        ],
+    )
+    def test_format_cur_axis_units_and_signs(self, value, expected):
+        """Format positive and negative currency values with proper suffixes."""
+        assert format_cur_axis(value, None) == expected
+
+    def test_earnings_plot_uses_clean_currency_formatter(self, sample_returns):
+        """Earnings y-axis formats millions as M (not ME) and negatives with leading minus."""
+        fig = plots.earnings(sample_returns, start_balance=1_000_000, show=False)
+        assert fig is not None
+        formatter = fig.axes[0].yaxis.get_major_formatter()
+        assert formatter(1_000_000, None) == "$1M"
+        assert formatter(-5_000, None) == "-$5K"
