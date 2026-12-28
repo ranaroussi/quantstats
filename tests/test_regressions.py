@@ -5,6 +5,7 @@ Each test here pins down a specific wrong answer or crash that shipped in an
 earlier release, so the behaviour cannot quietly come back.
 """
 
+import datetime as dt
 import os
 import tempfile
 import warnings
@@ -930,3 +931,133 @@ class TestConditionalValueAtRisk:
 
         assert list(result.index) == ["a", "b"]
         assert result["b"] == pytest.approx(result["a"] * 2, rel=1e-9)
+
+
+class TestPandasCurrentMonthTzAware:
+    """
+    _pandas_current_month used df.index.isin(pd.date_range(...)) with a
+    tz-naive DatetimeIndex, so any timezone-aware Series/DataFrame matched
+    zero rows and always returned empty.
+    """
+
+    @staticmethod
+    def _freeze_now(monkeypatch, fixed_now):
+        class _FrozenDatetime(dt.datetime):
+            @classmethod
+            def now(cls, tz=None):
+                if tz is not None:
+                    return fixed_now.astimezone(tz)
+                return fixed_now
+
+        class _FrozenDtModule:
+            datetime = _FrozenDatetime
+            date = dt.date
+
+        monkeypatch.setattr(utils, "_dt", _FrozenDtModule)
+
+    def test_utc_series_returns_current_month_rows(self):
+        now = dt.datetime.now()
+        month_start = dt.date(now.year, now.month, 1)
+        idx = pd.date_range(
+            month_start - dt.timedelta(days=5),
+            dt.date(now.year, now.month, now.day),
+            freq="D",
+            tz="UTC",
+        )
+        series = pd.Series(range(len(idx)), index=idx, name="Strategy")
+
+        result = utils._pandas_current_month(series)
+
+        assert len(result) == now.day
+        assert str(result.index.tz) == "UTC"
+        assert result.index[0] == pd.Timestamp(month_start, tz="UTC")
+        assert result.index[-1] == pd.Timestamp(
+            dt.date(now.year, now.month, now.day), tz="UTC"
+        )
+
+    @pytest.mark.parametrize(
+        "tz",
+        ["UTC", "America/New_York", "Asia/Tokyo", "America/Havana"],
+    )
+    def test_tz_aware_series_filters_month_and_preserves_tz(self, monkeypatch, tz):
+        self._freeze_now(monkeypatch, dt.datetime(2026, 3, 15, 14, 30, 0))
+        idx = pd.DatetimeIndex(
+            [
+                pd.Timestamp("2025-03-10 00:00:00", tz=tz),  # prior year same month
+                pd.Timestamp("2026-02-28 00:00:00", tz=tz),  # prior month
+                pd.Timestamp("2026-03-01 00:00:00", tz=tz),  # current month start
+                pd.Timestamp("2026-03-10 00:00:00", tz=tz),  # mid current month
+                pd.Timestamp("2026-03-15 00:00:00", tz=tz),  # today
+                pd.Timestamp("2026-03-16 00:00:00", tz=tz),  # future day in month
+                pd.Timestamp("2026-04-01 00:00:00", tz=tz),  # next month
+            ]
+        )
+        series = pd.Series(range(len(idx)), index=idx)
+
+        result = utils._pandas_current_month(series)
+
+        expected = series.iloc[2:5]
+        pd.testing.assert_series_equal(result, expected)
+        assert str(result.index.tz) == tz
+        assert str(series.index.tz) == tz
+
+    def test_tz_aware_dataframe_returns_current_month_rows(self, monkeypatch):
+        self._freeze_now(monkeypatch, dt.datetime(2026, 3, 15, 14, 30, 0))
+        idx = pd.date_range("2026-02-25", "2026-03-20", freq="D", tz="UTC")
+        frame = pd.DataFrame({"a": range(len(idx)), "b": range(len(idx))}, index=idx)
+
+        result = utils._pandas_current_month(frame)
+
+        assert isinstance(result, pd.DataFrame)
+        assert len(result) == 15
+        assert str(result.index.tz) == "UTC"
+        assert result.index[0] == pd.Timestamp("2026-03-01", tz="UTC")
+        assert result.index[-1] == pd.Timestamp("2026-03-15", tz="UTC")
+
+    def test_tz_naive_daily_behavior_preserved(self, monkeypatch):
+        self._freeze_now(monkeypatch, dt.datetime(2026, 3, 15, 14, 30, 0))
+        idx = pd.date_range("2026-02-25", "2026-03-20", freq="D")
+        series = pd.Series(range(len(idx)), index=idx)
+
+        result = utils._pandas_current_month(series)
+
+        expected = series.loc["2026-03-01":"2026-03-15"]
+        pd.testing.assert_series_equal(result, expected)
+        assert result.index.tz is None
+
+    @pytest.mark.parametrize("tz", [None, "UTC", "America/New_York"])
+    def test_intraday_timestamps_preserved(self, monkeypatch, tz):
+        self._freeze_now(monkeypatch, dt.datetime(2026, 3, 15, 14, 30, 0))
+        idx = pd.DatetimeIndex(
+            [
+                pd.Timestamp("2026-02-28 16:00:00", tz=tz),
+                pd.Timestamp("2026-03-01 09:30:00", tz=tz),
+                pd.Timestamp("2026-03-10 14:45:00", tz=tz),
+                pd.Timestamp("2026-03-15 11:15:00", tz=tz),
+                pd.Timestamp("2026-03-16 09:30:00", tz=tz),
+            ]
+        )
+        series = pd.Series([0.01, 0.02, -0.01, 0.03, 0.04], index=idx)
+
+        result = utils._pandas_current_month(series)
+
+        pd.testing.assert_series_equal(result, series.iloc[1:4])
+
+    def test_empty_and_nat_tz_aware_index(self, monkeypatch):
+        self._freeze_now(monkeypatch, dt.datetime(2026, 3, 15, 14, 30, 0))
+        empty = pd.Series([], dtype=float, index=pd.DatetimeIndex([], tz="UTC"))
+        empty_res = utils._pandas_current_month(empty)
+        assert empty_res.empty
+        assert str(empty_res.index.tz) == "UTC"
+
+        idx_with_nat = pd.DatetimeIndex(
+            [
+                pd.Timestamp("2026-03-01", tz="UTC"),
+                pd.NaT,
+                pd.Timestamp("2026-03-15", tz="UTC"),
+            ]
+        )
+        series_with_nat = pd.Series([1.0, 2.0, 3.0], index=idx_with_nat)
+        res = utils._pandas_current_month(series_with_nat)
+        assert len(res) == 2
+        assert res.index.isna().sum() == 0
