@@ -927,8 +927,9 @@ def _count_consecutive(data):
         # Group by consecutive values and count occurrences
         return data * (data.groupby((data != data.shift(1)).cumsum()).cumcount() + 1)
 
-    # Handle DataFrame by processing each column
+    # Handle DataFrame by processing each column without mutating caller data
     if isinstance(data, _pd.DataFrame):
+        data = data.copy()
         for col in data.columns:
             data[col] = _count(data[col])
         return data

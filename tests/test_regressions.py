@@ -930,3 +930,89 @@ class TestConditionalValueAtRisk:
 
         assert list(result.index) == ["a", "b"]
         assert result["b"] == pytest.approx(result["a"] * 2, rel=1e-9)
+
+
+class TestCountConsecutiveDoesNotMutateInput:
+    """
+    _count_consecutive() used to assign data[col] = _count(data[col]) directly
+    on the caller's DataFrame, silently overwriting caller values and dtypes
+    in-place.
+    """
+
+    def test_dataframe_input_is_not_mutated_in_place(self):
+        idx = pd.date_range("2024-01-01", periods=6, freq="D", name="date")
+        df = pd.DataFrame(
+            {
+                "bool_col": [True, True, False, True, True, True],
+                "int_col": [1, 1, 0, 1, 0, 1],
+            },
+            index=idx,
+        )
+        original = df.copy(deep=True)
+
+        result = utils._count_consecutive(df)
+
+        assert result is not df
+        pd.testing.assert_frame_equal(df, original)
+        expected = pd.DataFrame(
+            {
+                "bool_col": [1, 2, 0, 1, 2, 3],
+                "int_col": [1, 2, 0, 1, 0, 1],
+            },
+            index=idx,
+        )
+        pd.testing.assert_frame_equal(result, expected)
+
+    def test_mutating_result_does_not_affect_caller_dataframe(self):
+        df = pd.DataFrame({"a": [0, 1, 1, 0], "b": [1, 0, 1, 1]})
+        original = df.copy(deep=True)
+
+        result = utils._count_consecutive(df)
+        result.iloc[0, 0] = 999
+
+        pd.testing.assert_frame_equal(df, original)
+
+    def test_series_input_is_not_mutated_and_matches_counts(self):
+        series = pd.Series([True, True, False, True, True, True], name="wins")
+        original = series.copy(deep=True)
+
+        result = utils._count_consecutive(series)
+
+        assert result is not series
+        pd.testing.assert_series_equal(series, original)
+        pd.testing.assert_series_equal(
+            result, pd.Series([1, 2, 0, 1, 2, 3]), check_names=False
+        )
+
+    def test_empty_dataframe_returns_copy_without_mutating(self):
+        df = pd.DataFrame(
+            {"a": pd.Series([], dtype=bool), "b": pd.Series([], dtype=int)}
+        )
+        original = df.copy(deep=True)
+
+        result = utils._count_consecutive(df)
+
+        assert result is not df
+        pd.testing.assert_frame_equal(df, original)
+        assert list(result.columns) == ["a", "b"]
+        assert len(result) == 0
+
+    def test_consecutive_wins_and_losses_preserve_caller_dataframe(self):
+        idx = pd.date_range("2024-01-01", periods=5, freq="D")
+        returns = pd.DataFrame(
+            {
+                "a": [0.01, 0.02, -0.01, -0.02, -0.03],
+                "b": [-0.01, 0.02, 0.03, 0.01, -0.02],
+            },
+            index=idx,
+        )
+        original = returns.copy(deep=True)
+
+        wins = stats.consecutive_wins(returns, prepare_returns=False)
+        losses = stats.consecutive_losses(returns, prepare_returns=False)
+
+        pd.testing.assert_frame_equal(returns, original)
+        assert wins["a"] == 2
+        assert wins["b"] == 3
+        assert losses["a"] == 3
+        assert losses["b"] == 1
