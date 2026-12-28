@@ -5,6 +5,8 @@ Tests for quantstats.plots module
 import os
 import tempfile
 
+import matplotlib
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import pytest
@@ -38,6 +40,78 @@ class TestPlotFunctions:
         # snapshot should work with show=False
         fig = plots.snapshot(sample_returns, show=False)
         assert fig is not None
+
+    def test_snapshot_does_not_mutate_series(self, sample_returns):
+        """Test snapshot does not mutate caller Series name or values."""
+        matplotlib.use("Agg")
+        original = sample_returns.rename("CustomAlpha")
+        expected = original.copy()
+
+        fig = plots.snapshot(original, show=False)
+        try:
+            assert fig is not None
+            assert len(fig.axes) == 3
+            assert original.name == "CustomAlpha"
+            pd.testing.assert_series_equal(original, expected)
+        finally:
+            plt.close(fig)
+
+    def test_snapshot_single_column_dataframe(self, sample_returns):
+        """Test snapshot handles single-column DataFrame without error or mutation."""
+        matplotlib.use("Agg")
+        df = sample_returns.to_frame(name="CustomAlpha")
+        expected = df.copy()
+
+        fig = plots.snapshot(df, show=False)
+        try:
+            assert fig is not None
+            assert len(fig.axes) == 3
+            assert list(df.columns) == ["CustomAlpha"]
+            pd.testing.assert_frame_equal(df, expected)
+        finally:
+            plt.close(fig)
+
+    def test_snapshot_single_column_dataframe_custom_strategy_col(self, sample_returns):
+        """Test snapshot handles single-column DataFrame with custom strategy_col."""
+        matplotlib.use("Agg")
+        df = sample_returns.to_frame(name="CustomAlpha")
+        expected = df.copy()
+
+        fig = plots.snapshot(df, strategy_col="MyStrat", show=False)
+        try:
+            assert fig is not None
+            assert len(fig.axes) == 3
+            assert list(df.columns) == ["CustomAlpha"]
+            pd.testing.assert_frame_equal(df, expected)
+        finally:
+            plt.close(fig)
+
+    def test_snapshot_multi_column_dataframe_does_not_mutate(
+        self, sample_returns, sample_benchmark
+    ):
+        """Test snapshot handles multi-column DataFrame without mutating caller."""
+        matplotlib.use("Agg")
+        df = pd.DataFrame(
+            {"Alpha": sample_returns, "Beta": sample_benchmark},
+            index=sample_returns.index,
+        )
+        expected = df.copy()
+
+        fig_eq = plots.snapshot(df, show=False)
+        try:
+            assert fig_eq is not None
+            assert len(fig_eq.axes) == 3
+            pd.testing.assert_frame_equal(df, expected)
+        finally:
+            plt.close(fig_eq)
+
+        fig_sel = plots.snapshot(df, strategy_col="Alpha", show=False)
+        try:
+            assert fig_sel is not None
+            assert len(fig_sel.axes) == 3
+            pd.testing.assert_frame_equal(df, expected)
+        finally:
+            plt.close(fig_sel)
 
     def test_returns_plot(self, sample_returns, sample_benchmark):
         """Test returns plot."""

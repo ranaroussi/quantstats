@@ -171,21 +171,25 @@ def snapshot(
     # Extract strategy column name from kwargs
     strategy_colname = kwargs.get("strategy_col", "Strategy")
 
-    # Handle multi-column DataFrame input
+    # Handle Series and DataFrame inputs without mutating caller data
     multi_column = False
     if isinstance(returns, _pd.Series):
+        returns = returns.copy()
         returns.name = strategy_colname
     elif isinstance(returns, _pd.DataFrame):
         if len(returns.columns) > 1:
             # Check if specific strategy column exists
             if strategy_colname in returns.columns:
-                returns = returns[strategy_colname]
+                returns = returns[strategy_colname].copy()
             else:
                 # Use mean of all columns if no specific column found
                 multi_column = True
                 returns = returns.mean(axis=1)
                 title = title + " (daily equal-weighted*)"
-        returns.columns = strategy_colname
+        elif len(returns.columns) == 1:
+            returns = returns.iloc[:, 0].copy()
+        if isinstance(returns, _pd.Series):
+            returns.name = strategy_colname
 
     # Select color scheme based on grayscale preference
     colors = _GRAYSCALE_COLORS if grayscale else _FLATUI_COLORS
