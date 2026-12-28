@@ -930,3 +930,158 @@ class TestConditionalValueAtRisk:
 
         assert list(result.index) == ["a", "b"]
         assert result["b"] == pytest.approx(result["a"] * 2, rel=1e-9)
+
+
+class TestValidateInputNoInplaceMutation:
+    """
+    validate_input() used to assign pd.to_datetime(data.index) back onto the
+    caller's Series/DataFrame, silently mutating non-DatetimeIndex inputs
+    during read-only validation.
+    """
+
+    @staticmethod
+    def _string_indexed_series():
+        return pd.Series(
+            [0.01, -0.02, 0.03, -0.01, 0.02],
+            index=[
+                "2023-01-01",
+                "2023-01-02",
+                "2023-01-03",
+                "2023-01-04",
+                "2023-01-05",
+            ],
+        )
+
+    def test_validate_input_does_not_mutate_string_indexed_series(self):
+        series = self._string_indexed_series()
+        original_index = series.index
+        expected_index = original_index.copy()
+
+        assert utils.validate_input(series) is True
+        assert not isinstance(series.index, pd.DatetimeIndex)
+        assert series.index is original_index
+        pd.testing.assert_index_equal(series.index, expected_index)
+
+    def test_validate_input_does_not_mutate_string_indexed_dataframe(self):
+        series = self._string_indexed_series()
+        frame = pd.DataFrame({"a": series, "b": series * 0.5})
+        original_index = frame.index
+        expected_index = original_index.copy()
+
+        assert utils.validate_input(frame) is True
+        assert not isinstance(frame.index, pd.DatetimeIndex)
+        assert frame.index is original_index
+        pd.testing.assert_index_equal(frame.index, expected_index)
+
+    def test_validate_input_does_not_mutate_date_object_index(self):
+        dates = list(pd.date_range("2023-01-01", periods=5, freq="D").date)
+        series = pd.Series([0.01, -0.02, 0.03, -0.01, 0.02], index=dates)
+        original_index = series.index
+        expected_index = original_index.copy()
+
+        assert utils.validate_input(series) is True
+        assert not isinstance(series.index, pd.DatetimeIndex)
+        assert series.index is original_index
+        pd.testing.assert_index_equal(series.index, expected_index)
+
+    def test_validate_input_still_rejects_invalid_string_index(self):
+        series = pd.Series([0.01, -0.02, 0.03], index=["not-a-date", "bad", "index"])
+        original_index = series.index
+
+        with pytest.raises(utils.DataValidationError, match="valid datetime index"):
+            utils.validate_input(series)
+
+        assert series.index is original_index
+
+    @pytest.mark.parametrize(
+        "func_name",
+        [
+            "volatility",
+            "sharpe",
+            "sortino",
+            "omega",
+            "cagr",
+            "calmar",
+            "max_drawdown",
+        ],
+    )
+    def test_stats_callers_do_not_mutate_string_index_and_match_datetime_index(
+        self, func_name
+    ):
+        series = self._string_indexed_series()
+        original_index = series.index
+        expected_index = original_index.copy()
+
+        dt_series = series.copy()
+        dt_series.index = pd.to_datetime(dt_series.index)
+
+        fn = getattr(stats, func_name)
+        result = fn(series)
+        expected = fn(dt_series)
+
+        assert not isinstance(series.index, pd.DatetimeIndex)
+        assert series.index is original_index
+        pd.testing.assert_index_equal(series.index, expected_index)
+        assert result == pytest.approx(expected)
+
+    def test_to_drawdown_series_string_index_does_not_mutate_caller(self):
+        series = self._string_indexed_series()
+        original_index = series.index
+        expected_index = original_index.copy()
+
+        dt_series = series.copy()
+        dt_series.index = pd.to_datetime(dt_series.index)
+
+        dd = stats.to_drawdown_series(series)
+        expected = stats.to_drawdown_series(dt_series)
+
+        assert not isinstance(series.index, pd.DatetimeIndex)
+        assert series.index is original_index
+        pd.testing.assert_index_equal(series.index, expected_index)
+        pd.testing.assert_series_equal(dd, expected)
+
+    def test_drawdown_helpers_handle_tz_aware_string_index_without_mutation(self):
+        series = pd.Series(
+            [0.01, -0.02, 0.03, -0.01],
+            index=[
+                "2023-01-01T00:00:00Z",
+                "2023-01-02T00:00:00Z",
+                "2023-01-03T00:00:00Z",
+                "2023-01-04T00:00:00Z",
+            ],
+        )
+        original_index = series.index
+
+        mdd = stats.max_drawdown(series)
+        dd = stats.to_drawdown_series(series)
+
+        assert series.index is original_index
+        assert not isinstance(series.index, pd.DatetimeIndex)
+        assert mdd == pytest.approx(dd.min())
+        assert dd.index.tz is None
+
+    def test_drawdown_helpers_handle_string_indexed_dataframe_without_mutation(self):
+        series = self._string_indexed_series()
+        frame = pd.DataFrame({"a": series, "b": series * 2})
+        original_index = frame.index
+
+        dt_frame = frame.copy()
+        dt_frame.index = pd.to_datetime(dt_frame.index)
+
+        mdd = stats.max_drawdown(frame)
+        dd = stats.to_drawdown_series(frame)
+
+        assert frame.index is original_index
+        assert not isinstance(frame.index, pd.DatetimeIndex)
+        pd.testing.assert_series_equal(mdd, stats.max_drawdown(dt_frame))
+        pd.testing.assert_frame_equal(dd, stats.to_drawdown_series(dt_frame))
+
+    def test_montecarlo_does_not_mutate_string_index(self):
+        series = self._string_indexed_series()
+        original_index = series.index
+
+        mc = stats.montecarlo(series, sims=10, seed=42)
+
+        assert series.index is original_index
+        assert not isinstance(series.index, pd.DatetimeIndex)
+        assert mc.data.shape == (len(series), 10)

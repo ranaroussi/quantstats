@@ -91,10 +91,10 @@ def validate_input(data, allow_empty=False):
     if not allow_empty and data.dropna().empty:
         raise DataValidationError("Input data contains only NaN values")
 
-    # Check for valid date index
+    # Check for valid date index without mutating the caller's object
     if not isinstance(data.index, (_pd.DatetimeIndex, _pd.RangeIndex)):
         try:
-            data.index = _pd.to_datetime(data.index)
+            _pd.to_datetime(data.index)
         except Exception:
             raise DataValidationError("Input data must have a valid datetime index")
 
