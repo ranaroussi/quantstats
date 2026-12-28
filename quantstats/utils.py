@@ -498,8 +498,16 @@ def aggregate_returns(
     if hasattr(returns.index, "tz") and returns.index.tz is not None:
         returns = returns.tz_convert("UTC").tz_localize(None)
 
-    # Return original data if no period specified or daily period
-    if period is None or "day" in period:
+    # Return original data if no period specified
+    if period is None:
+        return returns
+
+    # Custom period grouping (non-string)
+    if not isinstance(period, str):
+        return group_returns(returns, period, compounded)
+
+    # Return original data if daily period
+    if "day" in period:
         return returns
 
     index = returns.index
@@ -539,10 +547,6 @@ def aggregate_returns(
         return group_returns(
             returns, [index.year, index.quarter], compounded=compounded
         )
-
-    # Custom period grouping (non-string)
-    if not isinstance(period, str):
-        return group_returns(returns, period, compounded)
 
     # Default: return original data
     return returns
