@@ -930,3 +930,87 @@ class TestConditionalValueAtRisk:
 
         assert list(result.index) == ["a", "b"]
         assert result["b"] == pytest.approx(result["a"] * 2, rel=1e-9)
+
+
+class TestGreeksZeroVarianceAndDataFrame:
+    """
+    stats.greeks() masked undefined beta/alpha as 0.0 via .fillna(0) when the
+    benchmark had zero variance (or too few paired observations), and crashed
+    with ValueError when passed a DataFrame of strategy returns.
+    """
+
+    @pytest.mark.parametrize("const_value", [0.0, 0.01])
+    def test_zero_variance_benchmark_returns_nan(self, const_value):
+        idx = pd.bdate_range("2020-01-01", periods=20)
+        returns = pd.Series(np.linspace(-0.02, 0.03, 20), index=idx)
+        flat_bench = pd.Series(const_value, index=idx)
+
+        result = stats.greeks(returns, flat_bench, prepare_returns=False)
+
+        assert isinstance(result, pd.Series)
+        assert list(result.index) == ["beta", "alpha"]
+        assert np.isnan(result["beta"])
+        assert np.isnan(result["alpha"])
+
+    def test_insufficient_paired_observations_returns_nan_without_warning(self):
+        idx = pd.bdate_range("2020-01-01", periods=5)
+        returns = pd.Series([0.01, np.nan, np.nan, np.nan, np.nan], index=idx)
+        bench = pd.Series([0.005, 0.01, -0.01, 0.02, 0.0], index=idx)
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", RuntimeWarning)
+            result = stats.greeks(returns, bench, prepare_returns=False)
+
+        assert np.isnan(result["beta"])
+        assert np.isnan(result["alpha"])
+
+    def test_dataframe_returns_dispatches_per_column(self):
+        rng = np.random.default_rng(42)
+        idx = pd.bdate_range("2020-01-01", periods=100)
+        bench = pd.Series(rng.normal(0.0004, 0.01, 100), index=idx)
+        col_a = 0.7 * bench + rng.normal(0.0002, 0.005, 100)
+        col_b = 1.5 * bench + rng.normal(-0.0001, 0.008, 100)
+        col_a.iloc[10] = np.nan
+        frame = pd.DataFrame({"strat_a": col_a, "strat_b": col_b})
+
+        result = stats.greeks(frame, bench)
+
+        assert isinstance(result, pd.DataFrame)
+        assert list(result.index) == ["beta", "alpha"]
+        assert list(result.columns) == ["strat_a", "strat_b"]
+
+        expected_a = stats.greeks(col_a, bench)
+        expected_b = stats.greeks(col_b, bench)
+        assert result.loc["beta", "strat_a"] == pytest.approx(expected_a["beta"])
+        assert result.loc["alpha", "strat_a"] == pytest.approx(expected_a["alpha"])
+        assert result.loc["beta", "strat_b"] == pytest.approx(expected_b["beta"])
+        assert result.loc["alpha", "strat_b"] == pytest.approx(expected_b["alpha"])
+
+    def test_dataframe_returns_with_zero_variance_benchmark(self):
+        idx = pd.bdate_range("2020-01-01", periods=15)
+        frame = pd.DataFrame(
+            {
+                "a": np.linspace(-0.01, 0.02, 15),
+                "b": np.linspace(0.02, -0.01, 15),
+            },
+            index=idx,
+        )
+        flat_bench = pd.Series(0.0, index=idx)
+
+        result = stats.greeks(frame, flat_bench, prepare_returns=False)
+
+        assert isinstance(result, pd.DataFrame)
+        assert list(result.index) == ["beta", "alpha"]
+        assert list(result.columns) == ["a", "b"]
+        assert result.isna().all().all()
+
+    def test_empty_column_dataframe_returns_empty_greeks_frame(self):
+        idx = pd.bdate_range("2020-01-01", periods=5)
+        frame = pd.DataFrame(index=idx)
+        bench = pd.Series([0.01, -0.01, 0.02, -0.005, 0.005], index=idx)
+
+        result = stats.greeks(frame, bench, prepare_returns=False)
+
+        assert isinstance(result, pd.DataFrame)
+        assert list(result.index) == ["beta", "alpha"]
+        assert list(result.columns) == []

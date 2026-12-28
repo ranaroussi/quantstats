@@ -2933,13 +2933,15 @@ def greeks(returns, benchmark, periods=252.0, prepare_returns=True):
     - Beta: Sensitivity to benchmark movements (systematic risk)
 
     Args:
-        returns (pd.Series): Return series to analyze
+        returns (pd.Series or pd.DataFrame): Return series or DataFrame to analyze
         benchmark (pd.Series): Benchmark return series for comparison
         periods (float): Periods per year for alpha annualization (default: 252.0)
         prepare_returns (bool): Whether to prepare returns first (default: True)
 
     Returns:
-        pd.Series: Series containing 'alpha' and 'beta' values
+        pd.Series or pd.DataFrame: Series with index ['beta', 'alpha'] for a
+            Series input, or DataFrame with columns matching returns.columns
+            and index ['beta', 'alpha'] for a DataFrame input.
 
     Example:
         >>> returns = pd.Series([0.01, -0.02, 0.03, -0.01, 0.02])
@@ -2954,35 +2956,62 @@ def greeks(returns, benchmark, periods=252.0, prepare_returns=True):
     benchmark = _utils._prepare_benchmark(benchmark, returns.index)
     # ----------------------------
 
-    # Estimate over the dates on which both series were observed. np.cov
-    # propagates NaN, so a single gap on either side would otherwise reduce
-    # beta and alpha to NaN, which the .fillna(0) below turns into a
-    # confident-looking zero.
-    returns, benchmark = _paired_observations(returns, benchmark)
+    def _greeks_series(ret_series, bench_series):
+        # Estimate over the dates on which both series were observed. np.cov
+        # propagates NaN, so a single gap on either side would otherwise reduce
+        # beta and alpha to NaN.
+        paired_returns, paired_benchmark = _paired_observations(
+            ret_series, bench_series
+        )
 
-    # Calculate covariance matrix between returns and benchmark
-    matrix = _np.cov(returns, benchmark)
+        # Sample covariance and beta require at least two paired observations
+        # and non-zero benchmark variance.
+        if (
+            len(paired_returns) < 2
+            or (paired_benchmark == paired_benchmark.iloc[0]).all()
+        ):
+            return _pd.Series({"beta": _np.nan, "alpha": _np.nan})
 
-    # Calculate beta (sensitivity to benchmark movements)
-    if matrix[1, 1] == 0:
-        beta = _np.nan
-    else:
-        beta = matrix[0, 1] / matrix[1, 1]
+        # Calculate covariance matrix between returns and benchmark
+        matrix = _np.cov(paired_returns, paired_benchmark)
 
-    # Calculate alpha (excess return after adjusting for beta)
-    alpha = returns.mean() - beta * benchmark.mean()
+        # Calculate beta (sensitivity to benchmark movements)
+        if matrix[1, 1] == 0:
+            beta = _np.nan
+        else:
+            beta = matrix[0, 1] / matrix[1, 1]
 
-    # Annualize alpha
-    alpha = alpha * periods
+        # Calculate alpha (excess return after adjusting for beta)
+        alpha = paired_returns.mean() - beta * paired_benchmark.mean()
 
-    # Return results as Series
-    return _pd.Series(
-        {
-            "beta": beta,
-            "alpha": alpha,
-            # "vol": _np.sqrt(matrix[0, 0]) * _np.sqrt(periods)
-        }
-    ).fillna(0)
+        # Annualize alpha
+        alpha = alpha * periods
+
+        # Return results as Series
+        return _pd.Series(
+            {
+                "beta": beta,
+                "alpha": alpha,
+                # "vol": _np.sqrt(matrix[0, 0]) * _np.sqrt(periods)
+            }
+        )
+
+    if isinstance(returns, _pd.DataFrame):
+        if returns.shape[1] == 0:
+            return _pd.DataFrame(
+                index=["beta", "alpha"], columns=returns.columns, dtype=float
+            )
+        result = _pd.concat(
+            [
+                _greeks_series(returns.iloc[:, i], benchmark)
+                for i in range(returns.shape[1])
+            ],
+            axis=1,
+        )
+        result.columns = returns.columns
+        return result
+
+    return _greeks_series(returns, benchmark)
 
 
 def rolling_greeks(returns, benchmark, periods=252, prepare_returns=True):
