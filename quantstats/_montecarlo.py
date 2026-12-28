@@ -247,6 +247,12 @@ def run_montecarlo(
     MonteCarloResult
         Object containing simulation results with stats, maxdd, and plot methods
 
+    Raises
+    ------
+    ValueError
+        If ``sims`` is not an integer >= 1, or if ``returns`` has no non-NaN
+        values.
+
     Examples
     --------
     >>> import quantstats as qs
@@ -255,12 +261,22 @@ def run_montecarlo(
     >>> print(mc.stats)
     >>> print(f"Bust probability: {mc.bust_probability:.1%}")
     """
-    # Initialize random number generator
-    rng = np.random.default_rng(seed)
+    if (
+        isinstance(sims, (bool, np.bool_))
+        or not isinstance(sims, (int, np.integer))
+        or sims < 1
+    ):
+        raise ValueError(f"sims must be an integer >= 1, got {sims!r}")
+    sims = int(sims)
 
     # Get returns as numpy array for efficiency
     returns_array = returns.dropna().values
     n_periods = len(returns_array)
+    if n_periods == 0:
+        raise ValueError("returns must contain at least one non-NaN value")
+
+    # Initialize random number generator
+    rng = np.random.default_rng(seed)
 
     # Pre-allocate simulation array
     sim_returns = np.empty((n_periods, sims))
