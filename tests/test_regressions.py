@@ -930,3 +930,66 @@ class TestConditionalValueAtRisk:
 
         assert list(result.index) == ["a", "b"]
         assert result["b"] == pytest.approx(result["a"] * 2, rel=1e-9)
+
+
+class TestAggregateReturnsNonStringPeriod:
+    """
+    aggregate_returns intended to pass non-string periods straight to
+    group_returns, but evaluated string membership ('day' in period) and
+    equality (period == 'YE') before the isinstance(period, str) guard,
+    raising TypeError for pd.Grouper and ValueError for array-like groupers.
+    """
+
+    @pytest.mark.parametrize("compounded", [True, False])
+    def test_pd_grouper_period(self, daily_returns, compounded):
+        grouper = pd.Grouper(freq=get_frequency_alias("ME"))
+
+        result = utils.aggregate_returns(daily_returns, grouper, compounded=compounded)
+        expected = utils.group_returns(daily_returns, grouper, compounded=compounded)
+
+        pd.testing.assert_series_equal(result, expected)
+
+    def test_pd_grouper_dataframe(self, daily_returns):
+        frame = pd.DataFrame({"a": daily_returns, "b": daily_returns * 0.5})
+        grouper = pd.Grouper(freq=get_frequency_alias("ME"))
+
+        result = utils.aggregate_returns(frame, grouper, compounded=True)
+        expected = utils.group_returns(frame, grouper, compounded=True)
+
+        pd.testing.assert_frame_equal(result, expected)
+
+    @pytest.mark.parametrize("compounded", [True, False])
+    def test_index_year_period(self, daily_returns, compounded):
+        result = utils.aggregate_returns(
+            daily_returns, daily_returns.index.year, compounded=compounded
+        )
+        expected = utils.group_returns(
+            daily_returns, daily_returns.index.year, compounded=compounded
+        )
+
+        pd.testing.assert_series_equal(result, expected)
+
+    def test_list_of_groupers_period(self, daily_returns):
+        grouper = [daily_returns.index.year, daily_returns.index.month]
+
+        result = utils.aggregate_returns(daily_returns, grouper, compounded=True)
+        expected = utils.group_returns(daily_returns, grouper, compounded=True)
+
+        pd.testing.assert_series_equal(result, expected)
+
+    def test_none_period_returns_original(self, daily_returns):
+        result = utils.aggregate_returns(daily_returns, None)
+
+        pd.testing.assert_series_equal(result, daily_returns)
+
+    @pytest.mark.parametrize(
+        "period",
+        ["day", "week", "W", "month", "ME", "quarter", "QE", "year", "YE"],
+    )
+    def test_standard_string_periods_still_work(self, daily_returns, period):
+        result = utils.aggregate_returns(daily_returns, period)
+
+        assert isinstance(result, pd.Series)
+        assert 0 < len(result) <= len(daily_returns)
+        if period == "day":
+            pd.testing.assert_series_equal(result, daily_returns)
