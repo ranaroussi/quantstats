@@ -710,6 +710,12 @@ def plot_histogram(
     # Convert single-column DataFrame to Series for easier handling
     if isinstance(returns, _pd.DataFrame) and len(returns.columns) == 1:
         returns = returns[returns.columns[0]]
+    if (
+        benchmark is not None
+        and isinstance(benchmark, _pd.DataFrame)
+        and len(benchmark.columns) == 1
+    ):
+        benchmark = benchmark[benchmark.columns[0]]
 
     # Set up color palette and alpha based on data structure
     pallete = colors[1:2] if benchmark is None else colors[:2]
@@ -725,22 +731,56 @@ def plot_histogram(
 
     # Plot histogram with benchmark comparison
     if benchmark is not None:
+        bench_name = (
+            "Benchmark"
+            if benchmark.name is None or benchmark.name == ""
+            else benchmark.name
+        )
         if isinstance(returns, _pd.Series):
-            combined_returns = (
-                benchmark.to_frame()
-                .join(returns.to_frame())
-                .stack()
-                .reset_index()
-                .rename(columns={"level_1": "", 0: "Returns"})
+            returns_name = (
+                "Strategy"
+                if returns.name is None or returns.name == ""
+                else returns.name
+            )
+            if bench_name == returns_name:
+                if bench_name == "Benchmark":
+                    returns_name = f"{returns_name} (Strategy)"
+                elif returns_name == "Strategy":
+                    bench_name = f"{bench_name} (Benchmark)"
+                else:
+                    bench_name = f"{bench_name} (Benchmark)"
+                    returns_name = f"{returns_name} (Strategy)"
+
+            combined_frame = _pd.concat(
+                [benchmark.rename(bench_name), returns.rename(returns_name)],
+                axis=1,
             )
         elif isinstance(returns, _pd.DataFrame):
-            combined_returns = (
-                benchmark.to_frame()
-                .join(returns)
-                .stack()
-                .reset_index()
-                .rename(columns={"level_1": "", 0: "Returns"})
+            returns_cols = set(returns.columns)
+            if bench_name in returns_cols:
+                candidate = (
+                    f"{bench_name} (Benchmark)"
+                    if bench_name != "Benchmark"
+                    else "Benchmark (1)"
+                )
+                suffix = 2
+                while candidate in returns_cols:
+                    candidate = f"{bench_name} (Benchmark {suffix})"
+                    suffix += 1
+                bench_name = candidate
+
+            combined_frame = _pd.concat(
+                [benchmark.rename(bench_name), returns],
+                axis=1,
             )
+        else:
+            combined_frame = _pd.concat([benchmark.rename(bench_name)], axis=1)
+
+        combined_returns = (
+            combined_frame.stack()
+            .reset_index()
+            .rename(columns={"level_1": "", 0: "Returns"})
+        )
         _sns.histplot(
             data=combined_returns,
             x="Returns",

@@ -59,6 +59,88 @@ class TestPlotFunctions:
         fig = plots.histogram(sample_returns, sample_benchmark, show=False)
         assert fig is not None
 
+    def test_histogram_unnamed_series(self, sample_returns, sample_benchmark):
+        """Test histogram with two unnamed Series assigns distinct fallback labels."""
+        unnamed_returns = sample_returns.rename(None)
+        unnamed_benchmark = sample_benchmark.rename(None)
+        fig = plots.histogram(unnamed_returns, unnamed_benchmark, show=False)
+        assert fig is not None
+        legend = fig.axes[0].get_legend()
+        assert legend is not None
+        assert [t.get_text() for t in legend.get_texts()] == ["Benchmark", "Strategy"]
+
+    def test_histogram_same_named_series(self, sample_returns, sample_benchmark):
+        """Test histogram with two Series sharing the same name disambiguates labels."""
+        returns_close = sample_returns.rename("Close")
+        benchmark_close = sample_benchmark.rename("Close")
+        fig = plots.histogram(returns_close, benchmark_close, show=False)
+        assert fig is not None
+        legend = fig.axes[0].get_legend()
+        assert legend is not None
+        assert [t.get_text() for t in legend.get_texts()] == [
+            "Close (Benchmark)",
+            "Close (Strategy)",
+        ]
+
+    def test_histogram_preserves_distinct_names(self, sample_returns, sample_benchmark):
+        """Test histogram preserves distinct custom Series names."""
+        custom_returns = sample_returns.rename("Alpha")
+        custom_benchmark = sample_benchmark.rename("SPY")
+        fig = plots.histogram(custom_returns, custom_benchmark, show=False)
+        assert fig is not None
+        legend = fig.axes[0].get_legend()
+        assert legend is not None
+        assert [t.get_text() for t in legend.get_texts()] == ["SPY", "Alpha"]
+
+    def test_histogram_fallback_name_collision(self, sample_returns, sample_benchmark):
+        """Test histogram disambiguates when explicit name matches fallback label."""
+        fig_ret_bench = plots.histogram(
+            sample_returns.rename("Benchmark"),
+            sample_benchmark.rename(None),
+            show=False,
+        )
+        assert fig_ret_bench is not None
+        legend = fig_ret_bench.axes[0].get_legend()
+        assert legend is not None
+        assert [t.get_text() for t in legend.get_texts()] == [
+            "Benchmark",
+            "Benchmark (Strategy)",
+        ]
+
+        fig_bench_strat = plots.histogram(
+            sample_returns.rename(None),
+            sample_benchmark.rename("Strategy"),
+            show=False,
+        )
+        assert fig_bench_strat is not None
+        legend = fig_bench_strat.axes[0].get_legend()
+        assert legend is not None
+        assert [t.get_text() for t in legend.get_texts()] == [
+            "Strategy (Benchmark)",
+            "Strategy",
+        ]
+
+    def test_histogram_dataframe_benchmark_name_collision(
+        self, sample_returns, sample_benchmark
+    ):
+        """Test histogram with DataFrame returns colliding with benchmark name."""
+        df_returns = pd.DataFrame(
+            {
+                "Close": sample_returns,
+                "Alt": sample_returns * 0.8,
+            }
+        )
+        benchmark_close = sample_benchmark.rename("Close")
+        fig = plots.histogram(df_returns, benchmark_close, show=False)
+        assert fig is not None
+        legend = fig.axes[0].get_legend()
+        assert legend is not None
+        assert [t.get_text() for t in legend.get_texts()] == [
+            "Close (Benchmark)",
+            "Close",
+            "Alt",
+        ]
+
     def test_daily_returns(self, sample_returns, sample_benchmark):
         """Test daily returns scatter plot."""
         fig = plots.daily_returns(sample_returns, sample_benchmark, show=False)
