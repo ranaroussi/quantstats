@@ -85,11 +85,12 @@ def validate_input(data, allow_empty=False):
             f"Input data must be pandas Series or DataFrame, got {type(data)}"
         )
 
-    if not allow_empty and len(data) == 0:
+    if not allow_empty and data.empty:
         raise DataValidationError("Input data cannot be empty")
 
-    if not allow_empty and data.dropna().empty:
-        raise DataValidationError("Input data contains only NaN values")
+    # Each strategy needs observations, but their dates need not overlap.
+    if not allow_empty and _np.any(data.count() == 0):
+        raise DataValidationError("At least one input series contains only NaN values")
 
     # Check for valid date index
     if not isinstance(data.index, (_pd.DatetimeIndex, _pd.RangeIndex)):
