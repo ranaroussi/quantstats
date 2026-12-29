@@ -851,6 +851,42 @@ class TestMissingObservationsAreNotZeroReturns:
     @pytest.mark.parametrize(
         "metric",
         [
+            stats.volatility,
+            stats.sharpe,
+            stats.sortino,
+            stats.omega,
+            stats.cagr,
+            stats.max_drawdown,
+        ],
+    )
+    def test_strategies_with_disjoint_dates(self, metric):
+        frame = pd.DataFrame(
+            {
+                "early": [0.03, -0.01, np.nan, np.nan],
+                "late": [np.nan, np.nan, 0.02, -0.04],
+            },
+            index=pd.bdate_range("2024-01-01", periods=4),
+        )
+
+        expected = frame.apply(lambda column: metric(column.dropna()))
+        pd.testing.assert_series_equal(metric(frame), expected)
+
+    @pytest.mark.parametrize(
+        "data",
+        [
+            pd.Series([np.nan]),
+            pd.DataFrame({"observed": [0.01], "missing": [np.nan]}),
+            pd.DataFrame(index=range(1)),
+        ],
+    )
+    def test_missing_series_rejected_unless_allowed(self, data):
+        with pytest.raises(utils.DataValidationError):
+            utils.validate_input(data)
+        assert utils.validate_input(data, allow_empty=True) is True
+
+    @pytest.mark.parametrize(
+        "metric",
+        [
             "volatility",
             "sharpe",
             "sortino",
