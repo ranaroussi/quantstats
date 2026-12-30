@@ -395,7 +395,7 @@ def to_log_returns(
     returns = _prepare_returns(returns, rf, nperiods)
     try:
         # Calculate log returns: ln(1 + returns)
-        return _np.log(returns + 1).replace([_np.inf, -_np.inf], float("NaN"))  # type: ignore
+        return _np.log1p(returns).replace([_np.inf, -_np.inf], float("NaN"))  # type: ignore
     except (ValueError, TypeError, AttributeError, OverflowError) as e:
         from warnings import warn
 
