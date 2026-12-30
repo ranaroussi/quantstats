@@ -77,13 +77,13 @@ Output:
 
 ### Creating a report
 
-You can create 7 different report tearsheets:
+Use `mode="basic"` (the default) or `mode="full"` for metrics and plots:
 
-1. `qs.reports.metrics(mode='basic|full", ...)` - shows basic/full metrics
-2. `qs.reports.plots(mode='basic|full", ...)` - shows basic/full plots
-3. `qs.reports.basic(...)` - shows basic metrics and plots
-4. `qs.reports.full(...)` - shows full metrics and plots
-5. `qs.reports.html(...)` - generates a complete report as html
+1. `qs.reports.metrics(stock, mode="basic")` - shows performance metrics
+2. `qs.reports.plots(stock, mode="basic")` - shows performance plots
+3. `qs.reports.basic(stock)` - shows basic metrics and plots
+4. `qs.reports.full(stock)` - shows full metrics and plots
+5. `qs.reports.html(stock)` - generates an HTML report
 
 Let's create an html tearsheet:
 
