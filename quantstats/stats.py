@@ -1559,6 +1559,9 @@ def omega(
         return_threshold = required_return
     else:
         return_threshold = (1 + required_return) ** (1.0 / periods) - 1
+        # Recompute only rounded-away thresholds to preserve exact ties.
+        if return_threshold == 0 and required_return != 0:
+            return_threshold = _np.expm1(_np.log1p(required_return) / periods)
 
     # Calculate deviations from threshold
     returns_less_thresh = returns - return_threshold
