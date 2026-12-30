@@ -188,13 +188,12 @@ def _match_dates(returns, benchmark):
     --------
     >>> returns_aligned, bench_aligned = _match_dates(returns, benchmark)
     """
-    # Handle different types of returns data (Series vs DataFrame)
-    if isinstance(returns, _pd.DataFrame):
-        # For DataFrame, use the first column to find the start date
-        loc = max(returns[returns.columns[0]].ne(0).idxmax(), benchmark.ne(0).idxmax())
-    else:
-        # For Series, find the maximum of start dates for both series
-        loc = max(returns.ne(0).idxmax(), benchmark.ne(0).idxmax())
+    # A price series starts with a missing return, and NaN compares unequal to zero.
+    strategy = returns.iloc[:, 0] if isinstance(returns, _pd.DataFrame) else returns
+    loc = max(
+        (strategy.notna() & strategy.ne(0)).idxmax(),
+        (benchmark.notna() & benchmark.ne(0)).idxmax(),
+    )
 
     # Slice both series to start from the latest common start date
     returns = returns.loc[loc:]
