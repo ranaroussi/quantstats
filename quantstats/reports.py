@@ -17,6 +17,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import json as _json
 import re as _regex
 from base64 import b64encode as _b64encode
 from datetime import datetime as _dt
@@ -2511,26 +2512,24 @@ def _download_html(html, filename="quantstats-tearsheet.html"):
     --------
     >>> _download_html(html_content, "my_report.html")
     """
-    # Create JavaScript code for file download
-    jscode = _regex.sub(
-        " +",
-        " ",
-        """<script>
-    var bl=new Blob(['{{html}}'],{type:"text/html"});
-    var a=document.createElement("a");
-    a.href=URL.createObjectURL(bl);
-    a.download="{{filename}}";
-    a.hidden=true;document.body.appendChild(a);
-    a.innerHTML="download report";
-    a.click();</script>""".replace("\n", ""),
-    )
+    if not _get_utils()._in_notebook():
+        return
 
-    # Insert HTML content and clean up formatting
-    jscode = jscode.replace("{{html}}", _regex.sub(" +", " ", html.replace("\n", "")))
+    def js_string(value):
+        # A closing script tag in a custom template would end the notebook script.
+        return _json.dumps(value).replace("<", r"\u003c")
 
-    # Execute JavaScript in notebook if in notebook environment
-    if _get_utils()._in_notebook():
-        iDisplay(iHTML(jscode.replace("{{filename}}", filename)))
+    jscode = f"""<script>
+    var bl = new Blob([{js_string(html)}], {{type: "text/html"}});
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(bl);
+    a.download = {js_string(filename)};
+    a.hidden = true;
+    document.body.appendChild(a);
+    a.innerHTML = "download report";
+    a.click();
+    </script>"""
+    iDisplay(iHTML(jscode))
 
 
 def _open_html(html):
