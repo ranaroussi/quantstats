@@ -2045,12 +2045,33 @@ def plot_montecarlo_distribution(
 
     fig, ax = _plt.subplots(figsize=figsize)
 
-    # Get terminal values
-    terminal = mc_result.data.iloc[-1] * 100  # Convert to percentage
+    terminal = mc_result.data.iloc[-1].to_numpy(dtype=float, na_value=_np.nan)
+    terminal_pct = terminal * 100
+    finite_mask = _np.isfinite(terminal_pct)
+    if finite_mask.any() and not _np.isinf(terminal_pct).any():
+        # Shuffling preserves the product up to roundoff from each multiplication.
+        finite = terminal[finite_mask]
+        tol = len(mc_result.data) * _np.finfo(float).eps
+        collapse = _np.allclose(finite, finite[0], rtol=tol, atol=tol)
+
+        # Even outside that tolerance, percentage bin edges can round to duplicates.
+        if (
+            not collapse
+            and isinstance(bins, (int, _np.integer))
+            and not isinstance(bins, bool)
+            and bins > 0
+        ):
+            finite_pct = terminal_pct[finite_mask]
+            edges = _np.linspace(finite_pct.min(), finite_pct.max(), int(bins) + 1)
+            collapse = _np.any(edges[:-1] >= edges[1:])
+
+        if collapse:
+            # Let NumPy expand the range for a constant sample, preserving NaNs.
+            terminal_pct[finite_mask] = finite[0] * 100
 
     # Plot histogram
     hist_color = colors[1] if not grayscale else "#666666"
-    ax.hist(terminal, bins=bins, alpha=0.7, color=hist_color, edgecolor="white")
+    ax.hist(terminal_pct, bins=bins, alpha=0.7, color=hist_color, edgecolor="white")
 
     # Add vertical lines for key percentiles
     stats = mc_result.stats
@@ -2085,6 +2106,8 @@ def plot_montecarlo_distribution(
 
     # Mark original terminal value
     original_terminal = mc_result.original.iloc[-1] * 100
+    if original_terminal is _pd.NA:
+        original_terminal = _np.nan
     ax.axvline(
         original_terminal,
         color="black",
