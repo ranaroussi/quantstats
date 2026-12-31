@@ -195,7 +195,11 @@ def distribution(
             "Only first column will be used."
         )
         returns = returns.copy()
-        returns.columns = map(str.lower, returns.columns)
+        # Column labels are not always strings (the default label is the int 0,
+        # and yfinance returns MultiIndex tuples), so only lowercase strings.
+        returns.columns = [
+            col.lower() if isinstance(col, str) else col for col in returns.columns
+        ]
         if len(returns.columns) > 1 and "close" in returns.columns:
             returns = returns["close"]
         else:
@@ -3219,7 +3223,11 @@ def monthly_returns(returns, eoy=True, compounded=True, prepare_returns=True):
             "Only first column will be used."
         )
         returns = returns.copy()
-        returns.columns = map(str.lower, returns.columns)
+        # Column labels are not always strings (the default label is the int 0,
+        # and yfinance returns MultiIndex tuples), so only lowercase strings.
+        returns.columns = [
+            col.lower() if isinstance(col, str) else col for col in returns.columns
+        ]
         if len(returns.columns) > 1 and "close" in returns.columns:
             returns = returns["close"]
         else:
