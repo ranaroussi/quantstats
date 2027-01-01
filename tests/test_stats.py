@@ -68,6 +68,24 @@ class TestBasicStats:
         result = stats.exposure(sample_returns)
         assert 0 <= result <= 1
 
+    @pytest.mark.parametrize("active", [0, 1, 7, 14, 28, 50, 55, 56, 100])
+    def test_exposure_exact_percentages(self, active):
+        """Exact percentages must not round up an extra point (#689)."""
+        returns = pd.Series(
+            [0.01] * active + [0.0] * (100 - active),
+            index=pd.date_range("2024-01-01", periods=100),
+        )
+        assert stats.exposure(returns) == active / 100
+
+    def test_exposure_rounds_up_partial_percent(self):
+        """A partial percent still rounds up to the next whole percent."""
+        returns = pd.Series(
+            [0.01] * 7 + [0.0] * 193,
+            index=pd.date_range("2024-01-01", periods=200),
+        )
+        # 7/200 = 3.5% -> 4%
+        assert stats.exposure(returns) == 0.04
+
     def test_win_rate(self, sample_returns):
         """Test win rate calculation."""
         result = stats.win_rate(sample_returns)
