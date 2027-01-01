@@ -271,3 +271,14 @@ class TestEdgeCases:
         result = stats.sharpe(df)
         assert isinstance(result, pd.Series)
         assert len(result) == 2
+
+
+def test_expected_return_excludes_unobserved_columns():
+    returns = pd.DataFrame({"missing": [np.nan, np.nan], "observed": [0.21, np.nan]})
+    with np.errstate(divide="raise", invalid="raise"):
+        result = stats.expected_return(returns, prepare_returns=False)
+        assert np.isnan(result["missing"])
+        assert np.isclose(result["observed"], 0.21)
+        assert np.isnan(stats.expected_return(returns["missing"], prepare_returns=False))
+        empty = pd.Series(dtype=float)
+        assert np.isnan(stats.expected_return(empty, prepare_returns=False))
