@@ -260,6 +260,12 @@ def expected_return(
     # np.prod would return NaN for the whole series, and len() would stretch
     # the exponent over periods that were never observed.
     observed = returns.count()
+    if isinstance(returns, _pd.DataFrame):
+        growth = _np.nanprod(1 + returns, axis=0)
+        result = growth ** (1 / observed.clip(lower=1)) - 1
+        return result.where(observed > 0)
+    if observed == 0:
+        return _np.nan
     return _np.nanprod(1 + returns, axis=0) ** (1 / observed) - 1
 
 
