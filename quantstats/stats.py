@@ -2991,7 +2991,7 @@ def rolling_greeks(returns, benchmark, periods=252, prepare_returns=True):
 
     This function calculates time-varying alpha and beta using a rolling
     window, showing how portfolio sensitivity to the benchmark changes
-    over time. Useful for analyzing strategy stability and regime changes.
+    over time. Windows with missing returns yield NaN for both estimates.
 
     Args:
         returns (pd.Series): Return series to analyze
@@ -3008,6 +3008,9 @@ def rolling_greeks(returns, benchmark, periods=252, prepare_returns=True):
         >>> rolling_greeks_df = rolling_greeks(returns, benchmark, periods=3)
         >>> print(rolling_greeks_df)
     """
+    if returns.empty:
+        return _pd.DataFrame(index=returns.index, columns=["beta", "alpha"], dtype=float)
+
     if prepare_returns:
         returns = _utils._prepare_returns(returns)
 
@@ -3019,10 +3022,7 @@ def rolling_greeks(returns, benchmark, periods=252, prepare_returns=True):
         }
     )
 
-    # Fill NaN values with 0 for calculation stability
-    df = df.fillna(0)
-
-    # Calculate rolling correlation and standard deviations
+    # Keep gaps in place so only complete windows produce estimates.
     corr = df.rolling(int(periods)).corr().unstack()["returns"]["benchmark"]
     std = df.rolling(int(periods)).std()
 
