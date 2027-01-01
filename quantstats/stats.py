@@ -1245,8 +1245,10 @@ def rolling_sortino(
         returns.rolling(rolling_period).apply(calc_downside, raw=True) / rolling_period
     )
 
-    # Calculate rolling Sortino ratio
-    res = returns.rolling(rolling_period).mean() / _np.sqrt(downside)
+    # Calculate rolling Sortino ratio. Match sortino() by returning NaN when a
+    # window has zero downside deviation rather than dividing by zero to +inf.
+    downside_std = _np.sqrt(downside).replace(0, _np.nan)
+    res = returns.rolling(rolling_period).mean() / downside_std
 
     # Annualize if requested
     if annualize:
