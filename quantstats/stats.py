@@ -29,7 +29,6 @@ The module is designed to work with pandas Series and DataFrames containing
 return data, price data, or performance metrics.
 """
 
-from math import ceil as _ceil
 from math import sqrt as _sqrt
 from warnings import warn
 
@@ -547,9 +546,12 @@ def exposure(
         observed = int((~_np.isnan(ret)).sum())
         if observed == 0:
             return 0.0
-        ex = len(ret[(~_np.isnan(ret)) & (ret != 0)]) / observed
-        # Round up to nearest percent
-        return _ceil(ex * 100) / 100
+        active = int(((~_np.isnan(ret)) & (ret != 0)).sum())
+        # Round up to nearest percent. Both counts are integers, so use
+        # integer arithmetic: float division can push an exact percentage
+        # just above the integer (7/100*100 == 7.000000000000001) and the
+        # ceiling then reports one point too many.
+        return -(-active * 100 // observed) / 100
 
     # Handle DataFrame input by calculating exposure for each column
     if isinstance(returns, _pd.DataFrame):
