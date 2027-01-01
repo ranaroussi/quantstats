@@ -3332,6 +3332,12 @@ def drawdown_details(drawdown):
         This internal function processes a single drawdown series to extract
         detailed statistics about each drawdown period.
         """
+        # Drop missing observations before identifying flat (drawdown == 0)
+        # boundaries; NaN == 0 is False, so missing days would otherwise be
+        # treated as active drawdowns, shift end dates onto NaN timestamps, or
+        # create NaN-only slices that crash idxmin().
+        drawdown = drawdown.dropna()
+
         # Mark periods with no drawdown (drawdown = 0)
         no_dd = drawdown == 0
 
