@@ -557,7 +557,9 @@ def to_excess_returns(
 
     Args:
         * returns (Series, DataFrame): Returns
-        * rf (float, Series, DataFrame): Risk-Free rate(s)
+        * rf (float, Series, DataFrame): Risk-Free rate(s). For datetime
+          indexes use the last observation at or before each return. Earlier
+          returns have no excess value. Naive times are treated as UTC.
         * nperiods (int): Optional. If provided, will convert rf to different
             frequency using deannualize
     Returns:
@@ -567,11 +569,25 @@ def to_excess_returns(
     if isinstance(rf, int):
         rf = float(rf)
 
-    # Align a time-varying rf onto the return dates. Reindexing (rather than
-    # filtering) means every return date carries a rate; gaps take the last
-    # published rate, which is how a rate series behaves between prints.
     if isinstance(rf, (_pd.Series, _pd.DataFrame)):
-        rf = rf.reindex(returns.index).ffill().bfill().fillna(0.0)  # type: ignore
+        if isinstance(rf.index, _pd.DatetimeIndex) and isinstance(
+            returns.index, _pd.DatetimeIndex
+        ):
+            # Keep rate changes on non-trading days until after alignment.
+            # There is no known rate before the first observation.
+            target = returns.index
+            if target.tz is not None:
+                target = target.tz_convert("UTC").tz_localize(None)
+            if rf.index.tz is not None:
+                rf = rf.tz_convert("UTC").tz_localize(None)
+            rf = rf.loc[rf.index.notna()].sort_index(kind="stable").ffill()
+            rf = rf.loc[~rf.index.duplicated(keep="last")]
+            rf = rf.reindex(target, method="ffill")
+            if target.hasnans:
+                rf.loc[target.isna()] = _np.nan
+            rf.index = returns.index
+        else:
+            rf = rf.reindex(returns.index).ffill().bfill().fillna(0.0)  # type: ignore
 
     # Deannualize rf if nperiods is provided
     if nperiods is not None:
