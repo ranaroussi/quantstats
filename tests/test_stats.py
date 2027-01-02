@@ -68,6 +68,30 @@ class TestBasicStats:
         result = stats.exposure(sample_returns)
         assert 0 <= result <= 1
 
+    @pytest.mark.parametrize(
+        ("active", "total", "expected"),
+        [
+            # Whole percentages that float arithmetic pushed one point too high
+            (7, 100, 0.07),
+            (14, 100, 0.14),
+            (28, 100, 0.28),
+            (55, 100, 0.55),
+            (56, 100, 0.56),
+            # Fractional percentages still round up
+            (1, 300, 0.01),
+            (1, 3, 0.34),
+            (0, 100, 0.0),
+            (100, 100, 1.0),
+        ],
+    )
+    def test_exposure_rounds_up_to_whole_percent(self, active, total, expected):
+        """Exact percentages are kept; only fractional ones round up."""
+        returns = pd.Series(
+            [0.01] * active + [0.0] * (total - active),
+            index=pd.date_range("2024-01-01", periods=total),
+        )
+        assert stats.exposure(returns) == expected
+
     def test_win_rate(self, sample_returns):
         """Test win rate calculation."""
         result = stats.win_rate(sample_returns)
